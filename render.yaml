@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: super-debate-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: INVITE_CODE
+        sync: false
+      - key: RUST_LOG
+        value: info

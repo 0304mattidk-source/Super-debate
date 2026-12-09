@@ -1,0 +1,51 @@
+name: Build and publish Windows installer
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $toml = Get-Content Cargo.toml -Raw
+          if ($toml -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'Workspace version not found.' }
+          $version = $Matches[1]
+          if ($version -ne $tag) { throw "Git tag v$tag must match workspace version $version. Update Cargo.toml before tagging." }
+      - name: Build client
+        run: cargo build --release -p super-debate
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Package installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler not found.' }
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          & $iscc "/DAppVersion=$version" installer/SuperDebate.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $file = 'dist/SuperDebate-Setup.exe'
+          if (!(Test-Path $file)) { throw 'Installer output was not created.' }
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -NoNewline -Encoding ascii 'dist/SuperDebate-Setup.exe.sha256' "$hash  SuperDebate-Setup.exe"
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Super Debate ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/SuperDebate-Setup.exe
+            dist/SuperDebate-Setup.exe.sha256

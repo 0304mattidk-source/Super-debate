@@ -1,0 +1,34 @@
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: super_debate
+      POSTGRES_USER: super_debate
+      POSTGRES_PASSWORD: local-dev-only
+    ports:
+      - "5432:5432"
+    volumes:
+      - super-debate-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U super_debate -d super_debate"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://super_debate:local-dev-only@database:5432/super_debate
+      INVITE_CODE: local-invite-change-me
+      PORT: 10000
+      RUST_LOG: info
+    ports:
+      - "10000:10000"
+
+volumes:
+  super-debate-postgres:

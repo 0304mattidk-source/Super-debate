@@ -1,0 +1,28 @@
+[package]
+name = "super-debate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "super-debate"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+directories = "6"
+eframe = "0.38"
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["png"] }
+hex = "0.4"
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+super-debate-protocol = { path = "../../crates/protocol" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
