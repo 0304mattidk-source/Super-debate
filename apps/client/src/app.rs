@@ -1,5 +1,5 @@
-use std::{sync::mpsc::{self, Receiver, Sender}, time::{Duration, Instant}};
-use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, RichText, ScrollArea, Sense, Stroke, TextEdit, Vec2};
+use std::{process::Command, sync::mpsc::{self, Receiver, Sender}, time::{Duration, Instant}};
+use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea, Stroke, TextEdit, Vec2};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Method;
 use serde_json::json;
@@ -57,6 +57,8 @@ pub struct SuperDebateApp {
     update_checking: bool,
     update_downloading: bool,
     update_error: Option<String>,
+    release_notes: Option<(String, String)>,
+    logo: egui::TextureHandle,
     sidebar_visible: bool,
 }
 
@@ -71,6 +73,17 @@ impl SuperDebateApp {
             .expect("Tokio runtime can be created");
         let (sender, receiver) = mpsc::channel();
         theme::apply(&ctx.egui_ctx, settings.dark_mode);
+        let logo_image = image::load_from_memory(include_bytes!("../../../assets/super-debate.png"))
+            .expect("embedded Super Debate logo is valid")
+            .to_rgba8();
+        let (logo_width, logo_height) = logo_image.dimensions();
+        let logo_pixels = logo_image.as_raw();
+        let logo = ctx.egui_ctx.load_texture(
+            "super-debate-logo",
+            egui::ColorImage::from_rgba_unmultiplied([logo_width as usize, logo_height as usize], logo_pixels),
+            egui::TextureOptions::LINEAR,
+        );
+        let release_notes = storage::take_pending_update();
 
         let mut app = Self {
             client,
@@ -104,6 +117,8 @@ impl SuperDebateApp {
             update_checking: false,
             update_downloading: false,
             update_error: None,
+            release_notes,
+            logo,
             sidebar_visible: true,
             settings,
         };
@@ -123,10 +138,32 @@ impl SuperDebateApp {
         self.toast = Some((message.into(), Instant::now()));
     }
 
+    fn start_call(&mut self) {
+        if self.selected_room.is_none() {
+            self.set_toast(tr(&self.settings.language, "Vælg først en chat.", "Select a chat first."));
+            return;
+        }
+        let call_id = uuid::Uuid::new_v4().simple().to_string();
+        let url = format!("https://meet.jit.si/SuperDebate-{call_id}");
+        self.draft = format!("{}\n{url}", tr(&self.settings.language, "Kom med i mit Super Debate-opkald:", "Join my Super Debate call:"));
+        self.send_message();
+        match open_external_url(&url) {
+            Ok(()) => self.set_toast(tr(&self.settings.language, "Opkaldet åbnes i din browser. Invitationen sendes i chatten.", "The call is opening in your browser. The invite is being sent in chat.")),
+            Err(error) => self.set_toast(format!("{} {error}", tr(&self.settings.language, "Kunne ikke åbne opkaldet:", "Could not open the call:"))),
+        }
+    }
+
+    fn join_call(&mut self, url: &str) {
+        match open_external_url(url) {
+            Ok(()) => self.set_toast(tr(&self.settings.language, "Åbner opkaldet i din browser.", "Opening the call in your browser.")),
+            Err(error) => self.set_toast(format!("{} {error}", tr(&self.settings.language, "Kunne ikke åbne opkaldet:", "Could not open the call:"))),
+        }
+    }
+
     fn spawn_auth(&mut self, signup: bool) {
         let base = self.settings.server_url.trim().trim_end_matches('/').to_owned();
         if !(base.starts_with("https://") || base.starts_with("http://")) {
-            self.auth_error = Some("Serveradressen skal begynde med https://".to_owned());
+            self.auth_error = Some(tr(&self.settings.language, "Serveradressen skal begynde med https://", "The server address must start with https://").to_owned());
             return;
         }
         let username = self.username_input.trim().to_owned();
@@ -152,7 +189,7 @@ impl SuperDebateApp {
         self.username_input = session.username.clone();
         self.settings.username = session.username.clone();
         if let Err(error) = storage::save_token(&session.username, &session.token) {
-            self.set_toast(format!("Logget ind, men Windows kunne ikke gemme auto-login: {error}"));
+            self.set_toast(format!("{} {error}", tr(&self.settings.language, "Logget ind, men Windows kunne ikke gemme auto-login:", "Signed in, but Windows could not save auto sign-in:")));
         }
         let _ = storage::save_settings(&self.settings);
         self.token = Some(session.token);
@@ -191,7 +228,7 @@ impl SuperDebateApp {
         let Some(room_id) = self.selected_room.clone() else { return; };
         if content.is_empty() { return; }
         if content.chars().count() > super_debate_protocol::MAX_MESSAGE_LENGTH {
-            self.set_toast("Beskeden må højst være 4.000 tegn.");
+            self.set_toast(tr(&self.settings.language, "Beskeden må højst være 4.000 tegn.", "Messages can contain up to 4,000 characters."));
             return;
         }
         let Some(token) = self.token.clone() else { return; };
@@ -295,7 +332,7 @@ impl SuperDebateApp {
         self.selected_room = None;
         self.draft.clear();
         self.live = false;
-        self.set_toast("Du er logget ud.");
+        self.set_toast(tr(&self.settings.language, "Du er logget ud.", "You have signed out."));
     }
 
     fn current_room(&self) -> Option<&Room> {
@@ -317,7 +354,7 @@ impl SuperDebateApp {
             self.selected_room = Some(room.id.clone());
             self.page = Page::Chats;
         } else {
-            self.set_toast("Chatten bliver oprettet, når venneanmodningen er accepteret.");
+            self.set_toast(tr(&self.settings.language, "Chatten bliver oprettet, når venneanmodningen er accepteret.", "The chat will be created after the friend request is accepted."));
         }
     }
 
@@ -375,7 +412,10 @@ impl SuperDebateApp {
                     self.update_downloading = false;
                     match result {
                         Ok(()) => std::process::exit(0),
-                        Err(error) => self.update_error = Some(error),
+                        Err(error) => {
+                            storage::clear_pending_update();
+                            self.update_error = Some(error);
+                        }
                     }
                 }
             }
@@ -387,50 +427,61 @@ impl SuperDebateApp {
         egui::CentralPanel::default().frame(Frame::new().fill(p.background).inner_margin(Margin::same(24))).show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.12).max(28.0));
-                ui.label(RichText::new("◈").size(46.0).color(p.accent).strong());
+                ui.image((self.logo.id(), Vec2::new(78.0, 78.0)));
                 ui.add_space(6.0);
                 ui.label(RichText::new("Super Debate").size(31.0).strong().color(p.text));
-                ui.label(RichText::new("Samtaler med plads til holdninger.").size(14.0).color(p.secondary));
+                ui.label(RichText::new(tr(&self.settings.language, "Samtaler med plads til holdninger.", "Conversations for every point of view.")).size(14.0).color(p.secondary));
                 ui.add_space(24.0);
                 let card_width = 390.0_f32.min(ui.available_width() - 24.0);
                 egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border))
                     .corner_radius(CornerRadius::same(24)).inner_margin(Margin::same(24))
                     .show(ui, |ui| {
                         ui.set_width(card_width);
-                        ui.label(RichText::new(if self.register_mode { "Opret din konto" } else { "Velkommen tilbage" }).size(21.0).strong());
-                        ui.label(RichText::new("Brug din Super Debate-konto til at fortsætte.").size(13.0).color(p.secondary));
+                        ui.label(RichText::new(if self.register_mode { tr(&self.settings.language, "Opret din konto", "Create your account") } else { tr(&self.settings.language, "Velkommen tilbage", "Welcome back") }).size(21.0).strong());
+                        ui.label(RichText::new(tr(&self.settings.language, "Brug din Super Debate-konto til at fortsætte.", "Sign in to continue to Super Debate.")).size(13.0).color(p.secondary));
                         ui.add_space(14.0);
-                        ui.label(RichText::new("Brugernavn").size(12.0).strong().color(p.secondary));
-                        ui.add(TextEdit::singleline(&mut self.username_input).hint_text("Dit brugernavn").desired_width(f32::INFINITY));
+                        ui.label(RichText::new(tr(&self.settings.language, "Brugernavn", "Username")).size(12.0).strong().color(p.secondary));
+                        ui.add(TextEdit::singleline(&mut self.username_input).hint_text(tr(&self.settings.language, "Dit brugernavn", "Your username")).desired_width(f32::INFINITY));
                         ui.add_space(8.0);
-                        ui.label(RichText::new("Adgangskode").size(12.0).strong().color(p.secondary));
-                        ui.add(TextEdit::singleline(&mut self.password_input).password(true).hint_text("Mindst 8 tegn").desired_width(f32::INFINITY));
+                        ui.label(RichText::new(tr(&self.settings.language, "Adgangskode", "Password")).size(12.0).strong().color(p.secondary));
+                        ui.add(TextEdit::singleline(&mut self.password_input).password(true).hint_text(tr(&self.settings.language, "Mindst 8 tegn", "At least 8 characters")).desired_width(f32::INFINITY));
                         if self.register_mode {
                             ui.add_space(8.0);
-                            ui.label(RichText::new("Invitationskode").size(12.0).strong().color(p.secondary));
-                            ui.add(TextEdit::singleline(&mut self.invite_code).password(true).hint_text("Kode fra administratoren").desired_width(f32::INFINITY));
+                            ui.label(RichText::new(tr(&self.settings.language, "Invitationskode", "Invite code")).size(12.0).strong().color(p.secondary));
+                            ui.add(TextEdit::singleline(&mut self.invite_code).password(true).hint_text(tr(&self.settings.language, "Kode fra administratoren", "Code from an administrator")).desired_width(f32::INFINITY));
                         }
                         if let Some(error) = &self.auth_error {
                             ui.add_space(8.0);
                             ui.label(RichText::new(error).size(12.0).color(p.danger));
                         }
                         ui.add_space(16.0);
-                        let label = if self.busy { "Forbinder…" } else if self.register_mode { "Opret konto" } else { "Log ind" };
+                        let label = if self.busy { tr(&self.settings.language, "Forbinder…", "Connecting…") } else if self.register_mode { tr(&self.settings.language, "Opret konto", "Create account") } else { tr(&self.settings.language, "Log ind", "Sign in") };
                         let response = ui.add_enabled(!self.busy, egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
                             .fill(p.accent).corner_radius(CornerRadius::same(14)).min_size(Vec2::new(card_width, 44.0)));
                         if response.clicked() { self.spawn_auth(self.register_mode); }
                         ui.add_space(10.0);
                         ui.horizontal_centered(|ui| {
-                            ui.label(RichText::new(if self.register_mode { "Har du allerede en konto?" } else { "Ny på Super Debate?" }).size(12.0).color(p.secondary));
-                            if ui.link(if self.register_mode { "Log ind" } else { "Opret konto" }).clicked() {
+                            ui.label(RichText::new(if self.register_mode { tr(&self.settings.language, "Har du allerede en konto?", "Already have an account?") } else { tr(&self.settings.language, "Ny på Super Debate?", "New to Super Debate?") }).size(12.0).color(p.secondary));
+                            if ui.link(if self.register_mode { tr(&self.settings.language, "Log ind", "Sign in") } else { tr(&self.settings.language, "Opret konto", "Create account") }).clicked() {
                                 self.register_mode = !self.register_mode;
                                 self.auth_error = None;
                             }
                         });
                     });
                 ui.add_space(20.0);
+                ui.horizontal_centered(|ui| {
+                    ui.label(RichText::new(tr(&self.settings.language, "Sprog", "Language")).size(11.0).color(p.muted));
+                    let mut language_changed = false;
+                    egui::ComboBox::from_id_salt("login-language")
+                        .selected_text(if self.settings.language == "en" { "English" } else { "Dansk" })
+                        .show_ui(ui, |ui| {
+                            language_changed |= ui.selectable_value(&mut self.settings.language, "da".to_owned(), "Dansk").changed();
+                            language_changed |= ui.selectable_value(&mut self.settings.language, "en".to_owned(), "English").changed();
+                        });
+                    if language_changed { let _ = storage::save_settings(&self.settings); }
+                });
                 ui.label(RichText::new(format!("Server: {}", self.settings.server_url)).size(11.0).color(p.muted));
-                ui.label(RichText::new(format!("Version {} · Gratis og open source", env!("CARGO_PKG_VERSION"))).size(11.0).color(p.muted));
+                ui.label(RichText::new(format!("{} {} · {}", tr(&self.settings.language, "Version", "Version"), env!("CARGO_PKG_VERSION"), tr(&self.settings.language, "Gratis og open source", "Free and open source"))).size(11.0).color(p.muted));
             });
         });
     }
@@ -453,13 +504,13 @@ impl SuperDebateApp {
 
     fn draw_sidebar(&mut self, ui: &mut egui::Ui, p: Palette) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("◈").size(26.0).strong().color(p.accent));
+            ui.image((self.logo.id(), Vec2::new(38.0, 38.0)));
             ui.vertical(|ui| {
                 ui.label(RichText::new("Super Debate").size(18.0).strong());
                 ui.label(RichText::new("CHAT · CONNECT · DEBATE").size(10.0).color(p.muted).strong());
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(egui::Button::new("‹").small().corner_radius(CornerRadius::same(10))).on_hover_text("Skjul sidepanelet").clicked() {
+                if ui.add(egui::Button::new("‹").small().corner_radius(CornerRadius::same(10))).on_hover_text(tr(&self.settings.language, "Skjul sidepanelet", "Hide sidebar")).clicked() {
                     self.sidebar_visible = false;
                 }
             });
@@ -468,9 +519,9 @@ impl SuperDebateApp {
 
         let nav_width = ui.available_width();
         for (page, label, icon) in [
-            (Page::Chats, "Chats", "▤"),
-            (Page::Friends, "Kontakter", "♙"),
-            (Page::Settings, "Indstillinger", "⚙"),
+            (Page::Chats, tr(&self.settings.language, "Chats", "Chats"), "▤"),
+            (Page::Friends, tr(&self.settings.language, "Kontakter", "Contacts"), "♙"),
+            (Page::Settings, tr(&self.settings.language, "Indstillinger", "Settings"), "⚙"),
         ] {
             let active = self.page == page;
             let fill = if active { p.surface_hover } else { p.sidebar };
@@ -484,9 +535,9 @@ impl SuperDebateApp {
         ui.add_space(16.0);
         match self.page {
             Page::Chats => {
-                ui.label(RichText::new("DINE SAMTALER").size(10.0).strong().color(p.muted));
+                ui.label(RichText::new(tr(&self.settings.language, "DINE SAMTALER", "YOUR CHATS")).size(10.0).strong().color(p.muted));
                 ui.add_space(6.0);
-                ui.add(TextEdit::singleline(&mut self.search).hint_text("Søg i chats…").desired_width(f32::INFINITY));
+                ui.add(TextEdit::singleline(&mut self.search).hint_text(tr(&self.settings.language, "Søg i chats…", "Search chats…")).desired_width(f32::INFINITY));
                 ui.add_space(8.0);
                 let username = self.settings.username.clone();
                 let filter = self.search.to_lowercase();
@@ -501,7 +552,7 @@ impl SuperDebateApp {
                 ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     for room in &rooms {
                         let title = self.room_title(&room);
-                        let preview = room.messages.last().map(|message| message.content.as_str()).unwrap_or("Start samtalen");
+                        let preview = room.messages.last().map(|message| message.content.as_str()).unwrap_or(tr(&self.settings.language, "Start samtalen", "Start the conversation"));
                         let label = format!("{}   {}\n{}", if room.kind == RoomKind::Group { "◉" } else { "●" }, title, preview.chars().take(36).collect::<String>());
                         let selected = self.selected_room.as_ref() == Some(&room.id);
                         let fill = if selected { p.surface_hover } else { p.sidebar };
@@ -515,23 +566,23 @@ impl SuperDebateApp {
                     }
                     if no_rooms {
                         ui.add_space(18.0);
-                        ui.label(RichText::new("Ingen chats endnu").color(p.muted).size(13.0));
-                        ui.label(RichText::new("Tilføj en kontakt for at starte.").color(p.muted).size(11.0));
+                        ui.label(RichText::new(tr(&self.settings.language, "Ingen chats endnu", "No chats yet")).color(p.muted).size(13.0));
+                        ui.label(RichText::new(tr(&self.settings.language, "Tilføj en kontakt for at starte.", "Add a contact to get started.")).color(p.muted).size(11.0));
                     }
                 });
             }
             Page::Friends => {
                 let (incoming, outgoing, friends) = self.bootstrap.as_ref().map(|s| (s.incoming_requests.len(), s.outgoing_requests.len(), s.friends.len())).unwrap_or_default();
-                ui.label(RichText::new(format!("{friends} venner")).color(p.secondary).size(13.0));
-                ui.label(RichText::new(format!("{incoming} indgående · {outgoing} udgående anmodninger")).color(p.muted).size(11.0));
+                ui.label(RichText::new(format!("{friends} {}", tr(&self.settings.language, "venner", "friends"))).color(p.secondary).size(13.0));
+                ui.label(RichText::new(format!("{incoming} {} · {outgoing} {}", tr(&self.settings.language, "indgående", "incoming"), tr(&self.settings.language, "udgående anmodninger", "outgoing requests"))).color(p.muted).size(11.0));
                 ui.add_space(8.0);
-                if ui.button("＋  Tilføj kontakt").clicked() { self.friend_input.clear(); }
+                if ui.button(tr(&self.settings.language, "＋  Tilføj kontakt", "＋  Add contact")).clicked() { self.friend_input.clear(); }
             }
             Page::Settings => {
-                ui.label(RichText::new("Din konto").size(13.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Din konto", "Your account")).size(13.0).strong());
                 ui.label(RichText::new(&self.settings.username).color(p.secondary));
                 ui.add_space(8.0);
-                if ui.button("Log ud").clicked() { self.logout(); }
+                if ui.button(tr(&self.settings.language, "Log ud", "Sign out")).clicked() { self.logout(); }
             }
         }
 
@@ -542,10 +593,12 @@ impl SuperDebateApp {
                 ui.label(RichText::new("●").color(status_color).size(11.0));
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&self.settings.username).strong().size(13.0));
-                    ui.label(RichText::new(if self.live { "Forbundet" } else { "Forbinder…" }).size(10.0).color(p.muted));
+                    let admin = self.bootstrap.as_ref().is_some_and(|state| state.is_admin);
+                    if admin { ui.label(RichText::new("ADMIN").size(9.0).strong().color(p.accent)); }
+                    ui.label(RichText::new(if self.live { tr(&self.settings.language, "Forbundet", "Connected") } else { tr(&self.settings.language, "Forbinder…", "Connecting…") }).size(10.0).color(p.muted));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new("⚙").small()).on_hover_text("Indstillinger").clicked() { self.page = Page::Settings; }
+                    if ui.add(egui::Button::new("⚙").small()).on_hover_text(tr(&self.settings.language, "Indstillinger", "Settings")).clicked() { self.page = Page::Settings; }
                 });
             });
         });
@@ -554,7 +607,7 @@ impl SuperDebateApp {
     fn draw_chat(&mut self, ui: &mut egui::Ui, p: Palette) {
         if !self.sidebar_visible {
             ui.horizontal(|ui| {
-                if ui.button("☰  Vis samtaler").clicked() { self.sidebar_visible = true; }
+                if ui.button(tr(&self.settings.language, "☰  Vis samtaler", "☰  Show chats")).clicked() { self.sidebar_visible = true; }
                 ui.separator();
                 ui.label(RichText::new("Super Debate").strong());
             });
@@ -562,10 +615,10 @@ impl SuperDebateApp {
         let Some(room) = self.current_room().cloned() else {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.27).max(60.0));
-                ui.label(RichText::new("◈").size(56.0).color(p.accent));
-                ui.label(RichText::new("Velkommen til Super Debate").size(24.0).strong());
-                ui.label(RichText::new("Vælg en samtale, eller tilføj en kontakt for at komme i gang.").size(13.0).color(p.secondary));
-                if ui.button("Åbn kontakter").clicked() { self.page = Page::Friends; }
+                ui.image((self.logo.id(), Vec2::new(88.0, 88.0)));
+                ui.label(RichText::new(tr(&self.settings.language, "Velkommen til Super Debate", "Welcome to Super Debate")).size(24.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Vælg en samtale, eller tilføj en kontakt for at komme i gang.", "Choose a chat or add a contact to get started.")).size(13.0).color(p.secondary));
+                if ui.button(tr(&self.settings.language, "Åbn kontakter", "Open contacts")).clicked() { self.page = Page::Friends; }
             });
             return;
         };
@@ -575,11 +628,12 @@ impl SuperDebateApp {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(title).size(18.0).strong());
-                        let members = if room.kind == RoomKind::Group { format!("{} medlemmer", room.members.len()) } else { "Privat samtale".to_owned() };
+                        let members = if room.kind == RoomKind::Group { format!("{} {}", room.members.len(), tr(&self.settings.language, "medlemmer", "members")) } else { tr(&self.settings.language, "Privat samtale", "Direct message").to_owned() };
                         ui.label(RichText::new(members).size(11.0).color(p.muted));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new("⌛ Beskeder slettes efter 24 timer").size(11.0).color(p.muted));
+                        if ui.button(tr(&self.settings.language, "☎  Start opkald", "☎  Start call")).clicked() { self.start_call(); }
+                        ui.label(RichText::new(tr(&self.settings.language, "⌛ Beskeder slettes efter 24 timer", "⌛ Messages expire after 24 hours")).size(11.0).color(p.muted));
                     });
                 });
             });
@@ -591,8 +645,8 @@ impl SuperDebateApp {
                 ui.vertical_centered(|ui| {
                     ui.add_space(100.0);
                     ui.label(RichText::new("✧").size(38.0).color(p.accent));
-                    ui.label(RichText::new("Her starter samtalen").size(19.0).strong());
-                    ui.label(RichText::new("Skriv den første besked nedenfor.").size(12.0).color(p.muted));
+                    ui.label(RichText::new(tr(&self.settings.language, "Her starter samtalen", "Your conversation starts here")).size(19.0).strong());
+                    ui.label(RichText::new(tr(&self.settings.language, "Skriv den første besked nedenfor.", "Write the first message below.")).size(12.0).color(p.muted));
                 });
             }
             for message in &room.messages {
@@ -607,24 +661,29 @@ impl SuperDebateApp {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&message.author).strong().size(12.0).color(if own { p.accent } else { p.text }));
                             ui.label(RichText::new(format_time(message.created_at)).size(10.0).color(p.muted));
-                            if message.edited_at.is_some() { ui.label(RichText::new("redigeret").size(10.0).italics().color(p.muted)); }
+                            if message.edited_at.is_some() { ui.label(RichText::new(tr(&self.settings.language, "redigeret", "edited")).size(10.0).italics().color(p.muted)); }
                             let remaining = (message.expires_at - now).max(0);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(RichText::new(format!("{}t {}m", remaining / 3600, (remaining % 3600) / 60)).size(10.0).color(p.muted));
+                                ui.label(RichText::new(if self.settings.language == "en" { format!("{}h {}m", remaining / 3600, (remaining % 3600) / 60) } else { format!("{}t {}m", remaining / 3600, (remaining % 3600) / 60) }).size(10.0).color(p.muted));
                             });
                         });
                         if self.editing_message.as_deref() == Some(&message.id) {
                             ui.add(TextEdit::multiline(&mut self.edit_draft).desired_rows(2).desired_width(f32::INFINITY));
                             ui.horizontal(|ui| {
-                                if ui.button("Gem ændring").clicked() {
+                                if ui.button(tr(&self.settings.language, "Gem ændring", "Save changes")).clicked() {
                                     let body = json!({"content": self.edit_draft.trim()});
                                     self.spawn_action(Method::PATCH, format!("/api/messages/{}", message.id), Some(body));
                                     self.editing_message = None;
                                 }
-                                if ui.button("Annullér").clicked() { self.editing_message = None; }
+                                if ui.button(tr(&self.settings.language, "Annullér", "Cancel")).clicked() { self.editing_message = None; }
                             });
                         } else {
                             ui.label(RichText::new(&message.content).size(14.0).color(p.text));
+                            if let Some(url) = message.content.split_whitespace().find(|part| part.starts_with("https://meet.jit.si/")) {
+                                if ui.button(tr(&self.settings.language, "Deltag i opkald", "Join call")).clicked() {
+                                    self.join_call(url);
+                                }
+                            }
                         }
                         if !message.reactions.is_empty() {
                             ui.horizontal_wrapped(|ui| {
@@ -645,11 +704,11 @@ impl SuperDebateApp {
                                 }
                             }
                             if own {
-                                if ui.small_button("Redigér").clicked() {
+                                if ui.small_button(tr(&self.settings.language, "Redigér", "Edit")).clicked() {
                                     self.editing_message = Some(message.id.clone());
                                     self.edit_draft = message.content.clone();
                                 }
-                                if ui.small_button("Slet").clicked() { self.confirm_delete = Some(message.id.clone()); }
+                                if ui.small_button(tr(&self.settings.language, "Slet", "Delete")).clicked() { self.confirm_delete = Some(message.id.clone()); }
                             }
                         });
                     });
@@ -663,9 +722,9 @@ impl SuperDebateApp {
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 95.0).max(120.0);
                     let response = ui.add_sized([width, 40.0], TextEdit::singleline(&mut self.draft)
-                        .hint_text("Skriv en besked…  (Ctrl + Enter for at sende)"));
+                        .hint_text(tr(&self.settings.language, "Skriv en besked…  (Ctrl + Enter for at sende)", "Write a message…  (Ctrl + Enter to send)")));
                     let enter = response.has_focus() && ui.input(|input| input.modifiers.ctrl && input.key_pressed(egui::Key::Enter));
-                    let send = ui.add_enabled(!self.draft.trim().is_empty(), egui::Button::new(RichText::new("Send  ↑").strong().color(Color32::WHITE))
+                    let send = ui.add_enabled(!self.draft.trim().is_empty(), egui::Button::new(RichText::new(tr(&self.settings.language, "Send  ↑", "Send  ↑")).strong().color(Color32::WHITE))
                         .fill(p.accent).corner_radius(CornerRadius::same(13)).min_size(Vec2::new(78.0, 40.0)));
                     if send.clicked() || enter { self.send_message(); }
                 });
@@ -673,15 +732,15 @@ impl SuperDebateApp {
     }
 
     fn draw_friends(&mut self, ui: &mut egui::Ui, p: Palette) {
-        widgets::section_title(ui, "Kontakter", "Find venner, accepter anmodninger, og saml folk i en gruppe.");
+        widgets::section_title(ui, tr(&self.settings.language, "Kontakter", "Contacts"), tr(&self.settings.language, "Find venner, accepter anmodninger, og saml folk i en gruppe.", "Find friends, accept requests, and create a group."));
         ui.add_space(18.0);
         egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.label(RichText::new("Tilføj en kontakt").size(15.0).strong());
-                ui.label(RichText::new("Skriv personens præcise brugernavn.").size(12.0).color(p.secondary));
+                ui.label(RichText::new(tr(&self.settings.language, "Tilføj en kontakt", "Add a contact")).size(15.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Skriv personens præcise brugernavn.", "Enter the person’s exact username.")).size(12.0).color(p.secondary));
                 ui.horizontal(|ui| {
-                    ui.add(TextEdit::singleline(&mut self.friend_input).hint_text("Brugernavn").desired_width(280.0));
-                    if ui.button("Send anmodning").clicked() && !self.friend_input.trim().is_empty() {
+                    ui.add(TextEdit::singleline(&mut self.friend_input).hint_text(tr(&self.settings.language, "Brugernavn", "Username")).desired_width(280.0));
+                    if ui.button(tr(&self.settings.language, "Send anmodning", "Send request")).clicked() && !self.friend_input.trim().is_empty() {
                         let body = FriendRequestBody { username: self.friend_input.trim().to_owned() };
                         self.spawn_action(Method::POST, "/api/friends/request".to_owned(), api::json_body(&body).ok());
                         self.friend_input.clear();
@@ -691,11 +750,11 @@ impl SuperDebateApp {
         ui.add_space(14.0);
 
         let state = self.bootstrap.clone().unwrap_or(Bootstrap {
-            username: self.settings.username.clone(), created_at: 0, friends: vec![], incoming_requests: vec![], outgoing_requests: vec![], rooms: vec![],
+            username: self.settings.username.clone(), created_at: 0, is_admin: false, friends: vec![], incoming_requests: vec![], outgoing_requests: vec![], rooms: vec![],
         });
 
         if !state.incoming_requests.is_empty() {
-            ui.label(RichText::new("VENTENDE ANMODNINGER").size(10.0).strong().color(p.muted));
+            ui.label(RichText::new(tr(&self.settings.language, "VENTENDE ANMODNINGER", "PENDING REQUESTS")).size(10.0).strong().color(p.muted));
             ui.add_space(6.0);
             for username in &state.incoming_requests {
                 egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(14))
@@ -703,11 +762,11 @@ impl SuperDebateApp {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("♙  {username}")).strong());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Acceptér").clicked() {
+                                if ui.button(tr(&self.settings.language, "Acceptér", "Accept")).clicked() {
                                     let body = FriendDecisionBody { username: username.clone(), accept: true };
                                     self.spawn_action(Method::POST, "/api/friends/respond".to_owned(), api::json_body(&body).ok());
                                 }
-                                if ui.small_button("Afvis").clicked() {
+                                if ui.small_button(tr(&self.settings.language, "Afvis", "Decline")).clicked() {
                                     let body = FriendDecisionBody { username: username.clone(), accept: false };
                                     self.spawn_action(Method::POST, "/api/friends/respond".to_owned(), api::json_body(&body).ok());
                                 }
@@ -720,7 +779,7 @@ impl SuperDebateApp {
         }
 
         if !state.outgoing_requests.is_empty() {
-            ui.label(RichText::new("AFVENTER SVAR").size(10.0).strong().color(p.muted));
+            ui.label(RichText::new(tr(&self.settings.language, "AFVENTER SVAR", "AWAITING RESPONSE")).size(10.0).strong().color(p.muted));
             ui.horizontal_wrapped(|ui| {
                 for username in &state.outgoing_requests {
                     ui.label(RichText::new(format!("◷  {username}")).size(12.0).color(p.secondary));
@@ -730,7 +789,7 @@ impl SuperDebateApp {
         }
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new("DINE VENNER").size(10.0).strong().color(p.muted));
+            ui.label(RichText::new(tr(&self.settings.language, "DINE VENNER", "YOUR FRIENDS")).size(10.0).strong().color(p.muted));
             ui.label(RichText::new(format!("{}", state.friends.len())).size(10.0).color(p.muted));
         });
         ui.add_space(6.0);
@@ -741,25 +800,25 @@ impl SuperDebateApp {
                         ui.label(RichText::new("●").color(p.success));
                         ui.label(RichText::new(friend).strong());
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("Åbn chat").clicked() { self.choose_friend_chat(friend); }
+                            if ui.button(tr(&self.settings.language, "Åbn chat", "Open chat")).clicked() { self.choose_friend_chat(friend); }
                         });
                     });
                 });
             ui.add_space(4.0);
         }
         if state.friends.is_empty() {
-            ui.label(RichText::new("Du har ingen kontakter endnu.").color(p.muted).size(13.0));
+            ui.label(RichText::new(tr(&self.settings.language, "Du har ingen kontakter endnu.", "You do not have any contacts yet.")).color(p.muted).size(13.0));
         }
 
         ui.add_space(18.0);
         egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(16)).show(ui, |ui| {
-                ui.label(RichText::new("Opret en gruppe").size(15.0).strong());
-                ui.label(RichText::new("Vælg et navn og de venner, der skal være med.").size(12.0).color(p.secondary));
-                ui.add(TextEdit::singleline(&mut self.group_name).hint_text("Gruppens navn").desired_width(320.0));
+                ui.label(RichText::new(tr(&self.settings.language, "Opret en gruppe", "Create a group")).size(15.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Vælg et navn og de venner, der skal være med.", "Choose a name and the friends to include.")).size(12.0).color(p.secondary));
+                ui.add(TextEdit::singleline(&mut self.group_name).hint_text(tr(&self.settings.language, "Gruppens navn", "Group name")).desired_width(320.0));
                 ui.add_space(6.0);
                 if state.friends.is_empty() {
-                    ui.label(RichText::new("Tilføj først mindst én kontakt.").size(11.0).color(p.muted));
+                    ui.label(RichText::new(tr(&self.settings.language, "Tilføj først mindst én kontakt.", "Add at least one contact first.")).size(11.0).color(p.muted));
                 } else {
                     ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
                         for friend in &state.friends {
@@ -772,7 +831,7 @@ impl SuperDebateApp {
                     });
                     ui.add_space(8.0);
                     let enabled = !self.group_name.trim().is_empty() && !self.group_members.is_empty();
-                    if ui.add_enabled(enabled, egui::Button::new("Opret gruppe")).clicked() {
+                    if ui.add_enabled(enabled, egui::Button::new(tr(&self.settings.language, "Opret gruppe", "Create group"))).clicked() {
                         let body = CreateGroupBody { name: self.group_name.trim().to_owned(), members: self.group_members.clone() };
                         self.spawn_action(Method::POST, "/api/rooms/group".to_owned(), api::json_body(&body).ok());
                         self.group_name.clear();
@@ -783,20 +842,36 @@ impl SuperDebateApp {
     }
 
     fn draw_settings(&mut self, ui: &mut egui::Ui, p: Palette) {
-        widgets::section_title(ui, "Indstillinger", "Tilpas forbindelsen og appens udseende.");
+        widgets::section_title(ui, tr(&self.settings.language, "Indstillinger", "Settings"), tr(&self.settings.language, "Tilpas forbindelsen og appens udseende.", "Manage your connection and customize the app."));
         ui.add_space(18.0);
         egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
-                ui.label(RichText::new("Serverforbindelse").size(16.0).strong());
-                ui.label(RichText::new("Adressen til Super Debate-serveren.").size(12.0).color(p.secondary));
+                ui.label(RichText::new(tr(&self.settings.language, "Sprog", "Language")).size(16.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Vælg sproget i appen.", "Choose the app language.")).size(12.0).color(p.secondary));
+                let mut language_changed = false;
+                egui::ComboBox::from_id_salt("app-language")
+                    .selected_text(if self.settings.language == "en" { "English" } else { "Dansk" })
+                    .show_ui(ui, |ui| {
+                        language_changed |= ui.selectable_value(&mut self.settings.language, "da".to_owned(), "Dansk").changed();
+                        language_changed |= ui.selectable_value(&mut self.settings.language, "en".to_owned(), "English").changed();
+                    });
+                if language_changed {
+                    let _ = storage::save_settings(&self.settings);
+                }
+            });
+        ui.add_space(12.0);
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+            .inner_margin(Margin::same(18)).show(ui, |ui| {
+                ui.label(RichText::new(tr(&self.settings.language, "Serverforbindelse", "Server connection")).size(16.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Adressen til Super Debate-serveren.", "The address of your Super Debate server.")).size(12.0).color(p.secondary));
                 ui.add_space(8.0);
-                ui.add(TextEdit::singleline(&mut self.settings.server_url).desired_width(f32::INFINITY).hint_text("https://din-server.onrender.com"));
+                ui.add(TextEdit::singleline(&mut self.settings.server_url).desired_width(f32::INFINITY).hint_text("https://your-server.onrender.com"));
                 ui.add_space(8.0);
-                if ui.button("Gem serveradresse").clicked() {
+                if ui.button(tr(&self.settings.language, "Gem serveradresse", "Save server address")).clicked() {
                     self.settings.server_url = self.settings.server_url.trim().trim_end_matches('/').to_owned();
                     match storage::save_settings(&self.settings) {
                         Ok(()) => {
-                            self.set_toast("Serveradressen er gemt.");
+                            self.set_toast(tr(&self.settings.language, "Serveradressen er gemt.", "Server address saved."));
                             if self.token.is_some() { self.start_live_updates(); self.spawn_refresh(); }
                         }
                         Err(error) => self.set_toast(error),
@@ -806,26 +881,32 @@ impl SuperDebateApp {
         ui.add_space(12.0);
         egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
-                ui.label(RichText::new("Udseende").size(16.0).strong());
-                let label = if self.dark_mode { "Mørkt udseende" } else { "Lyst udseende" };
-                let mut dark = self.dark_mode;
-                if ui.checkbox(&mut dark, label).changed() {
-                    self.dark_mode = dark;
-                    self.settings.dark_mode = dark;
-                    theme::apply(ui.ctx(), dark);
-                    let _ = storage::save_settings(&self.settings);
-                }
+                ui.label(RichText::new(tr(&self.settings.language, "Udseende", "Appearance")).size(16.0).strong());
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(!self.dark_mode, tr(&self.settings.language, "Lyst tema", "Light mode")).clicked() {
+                        self.dark_mode = false;
+                        self.settings.dark_mode = false;
+                        theme::apply(ui.ctx(), false);
+                        let _ = storage::save_settings(&self.settings);
+                    }
+                    if ui.selectable_label(self.dark_mode, tr(&self.settings.language, "Mørkt tema", "Dark mode")).clicked() {
+                        self.dark_mode = true;
+                        self.settings.dark_mode = true;
+                        theme::apply(ui.ctx(), true);
+                        let _ = storage::save_settings(&self.settings);
+                    }
+                });
             });
         ui.add_space(12.0);
         egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
-                ui.label(RichText::new("Opdateringer").size(16.0).strong());
-                ui.label(RichText::new("Super Debate kontrollerer GitHub Releases for nye versioner. Du bliver spurgt, før en opdatering installeres.").size(12.0).color(p.secondary));
+                ui.label(RichText::new(tr(&self.settings.language, "Opdateringer", "Updates")).size(16.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Super Debate kontrollerer GitHub Releases for nye versioner. Du bliver spurgt, før en opdatering installeres.", "Super Debate checks GitHub Releases for new versions. You are asked before an update is installed.")).size(12.0).color(p.secondary));
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.update_checking, egui::Button::new(if self.update_checking { "Kontrollerer…" } else { "Søg efter opdateringer" })).clicked() {
+                    if ui.add_enabled(!self.update_checking, egui::Button::new(if self.update_checking { tr(&self.settings.language, "Kontrollerer…", "Checking…") } else { tr(&self.settings.language, "Søg efter opdateringer", "Check for updates") })).clicked() {
                         self.check_for_updates();
                     }
-                    ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(p.muted));
+                    ui.label(RichText::new(format!("{} {}", tr(&self.settings.language, "Version", "Version"), env!("CARGO_PKG_VERSION"))).size(11.0).color(p.muted));
                 });
                 if let Some(error) = &self.update_error {
                     ui.label(RichText::new(error).size(11.0).color(p.danger));
@@ -834,50 +915,78 @@ impl SuperDebateApp {
         ui.add_space(12.0);
         egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
-                ui.label(RichText::new("Privatliv og opbevaring").size(16.0).strong());
-                ui.label(RichText::new("Alle beskeder slettes automatisk og permanent 24 timer efter afsendelse. Reglen håndhæves på serveren og kan ikke slås fra i appen.").size(12.0).color(p.secondary));
-                ui.add_space(6.0);
-                ui.label(RichText::new("Din adgangskode gemmes som en Argon2-hash. Auto-login-tokenet opbevares i Windows Credential Manager.").size(12.0).color(p.secondary));
+                ui.label(RichText::new(tr(&self.settings.language, "Administrator", "Administrator")).size(16.0).strong());
+                let is_admin = self.bootstrap.as_ref().is_some_and(|state| state.is_admin);
+                if is_admin {
+                    ui.label(RichText::new(tr(&self.settings.language, "Din konto har administratorrettigheder.", "Your account has administrator privileges.")).size(12.0).color(p.success));
+                } else {
+                    ui.label(RichText::new(tr(&self.settings.language, "Din konto er ikke administrator.", "Your account is not an administrator.")).size(12.0).color(p.secondary));
+                }
+                ui.label(RichText::new(tr(&self.settings.language, "Administratorer styres i Render med miljøvariablen ADMIN_USERNAMES. Skriv brugernavne adskilt af kommaer.", "Administrators are managed in Render with the ADMIN_USERNAMES environment variable. Separate usernames with commas.")).size(12.0).color(p.secondary));
             });
         ui.add_space(12.0);
-        if ui.button("Log ud af Super Debate").clicked() { self.logout(); }
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+            .inner_margin(Margin::same(18)).show(ui, |ui| {
+                ui.label(RichText::new(tr(&self.settings.language, "Privatliv og opbevaring", "Privacy and storage")).size(16.0).strong());
+                ui.label(RichText::new(tr(&self.settings.language, "Alle beskeder slettes automatisk og permanent 24 timer efter afsendelse. Reglen håndhæves på serveren og kan ikke slås fra i appen.", "All messages are automatically and permanently deleted 24 hours after sending. This is enforced by the server and cannot be disabled in the app.")).size(12.0).color(p.secondary));
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr(&self.settings.language, "Din adgangskode gemmes som en Argon2-hash. Auto-login-tokenet opbevares i Windows Credential Manager.", "Your password is stored as an Argon2 hash. The auto-login token is stored in Windows Credential Manager.")).size(12.0).color(p.secondary));
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr(&self.settings.language, "Opkald åbnes i Jitsi Meet i din browser. Linket sendes til den valgte chat.", "Calls open in Jitsi Meet in your browser. The link is sent to the selected chat.")).size(12.0).color(p.secondary));
+            });
+        ui.add_space(12.0);
+        if ui.button(tr(&self.settings.language, "Log ud af Super Debate", "Sign out of Super Debate")).clicked() { self.logout(); }
     }
 
     fn draw_dialogs(&mut self, ctx: &egui::Context) {
         let p = self.palette();
+        if let Some((version, notes)) = self.release_notes.clone() {
+            egui::Window::new(tr(&self.settings.language, "Opdatering gennemført", "Update completed"))
+                .collapsible(false).resizable(true).default_width(480.0).anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(RichText::new(format!("{} {version}", tr(&self.settings.language, "Du har opdateret til Super Debate", "You updated Super Debate to"))).size(20.0).strong());
+                    ui.label(RichText::new(tr(&self.settings.language, "Her er ændringerne i denne version:", "Here is what changed in this version:")).color(p.secondary));
+                    ui.add_space(8.0);
+                    ScrollArea::vertical().max_height(250.0).show(ui, |ui| {
+                        ui.label(if notes.trim().is_empty() { tr(&self.settings.language, "Denne version indeholder forbedringer og fejlrettelser.", "This version contains improvements and bug fixes.") } else { &notes });
+                    });
+                    ui.add_space(10.0);
+                    if ui.button(tr(&self.settings.language, "Luk", "Close")).clicked() { self.release_notes = None; }
+                });
+        }
         if let Some(info) = self.update_info.clone() {
-            egui::Window::new("En opdatering er klar")
+            egui::Window::new(tr(&self.settings.language, "En opdatering er klar", "An update is available"))
                 .collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO)
                 .show(ctx, |ui| {
                     ui.set_width(390.0);
                     ui.label(RichText::new(format!("Super Debate {}", info.version)).size(20.0).strong());
-                    ui.label(RichText::new("Der er en nyere version tilgængelig.").color(p.secondary));
+                    ui.label(RichText::new(tr(&self.settings.language, "Der er en nyere version tilgængelig.", "A newer version is available.")).color(p.secondary));
                     ui.add_space(8.0);
                     ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                        ui.label(if info.notes.trim().is_empty() { "Denne version indeholder forbedringer og fejlrettelser." } else { &info.notes });
+                        ui.label(if info.notes.trim().is_empty() { tr(&self.settings.language, "Denne version indeholder forbedringer og fejlrettelser.", "This version contains improvements and bug fixes.") } else { &info.notes });
                     });
                     if self.update_downloading {
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| { ui.spinner(); ui.label("Henter og verificerer installationsfilen…"); });
+                        ui.horizontal(|ui| { ui.spinner(); ui.label(tr(&self.settings.language, "Henter og verificerer installationsfilen…", "Downloading and verifying the installer…")); });
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!self.update_downloading, egui::Button::new("Installer opdatering").fill(p.accent).corner_radius(CornerRadius::same(12))).clicked() {
+                        if ui.add_enabled(!self.update_downloading, egui::Button::new(tr(&self.settings.language, "Installer opdatering", "Install update")).fill(p.accent).corner_radius(CornerRadius::same(12))).clicked() {
                             self.install_update();
                         }
-                        if ui.add_enabled(!self.update_downloading, egui::Button::new("Senere")).clicked() {
+                        if ui.add_enabled(!self.update_downloading, egui::Button::new(tr(&self.settings.language, "Senere", "Later"))).clicked() {
                             self.update_info = None;
                         }
                     });
                 });
         }
         if let Some(message_id) = self.confirm_delete.clone() {
-            egui::Window::new("Slet besked?").collapsible(false).resizable(false)
+            egui::Window::new(tr(&self.settings.language, "Slet besked?", "Delete message?")).collapsible(false).resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
-                    ui.label("Beskeden slettes for alle i chatten. Det kan ikke fortrydes.");
+                    ui.label(tr(&self.settings.language, "Beskeden slettes for alle i chatten. Det kan ikke fortrydes.", "This message will be deleted for everyone in the chat. This cannot be undone."));
                     ui.horizontal(|ui| {
-                        if ui.button("Annullér").clicked() { self.confirm_delete = None; }
-                        if ui.add(egui::Button::new("Slet besked").fill(p.danger)).clicked() {
+                        if ui.button(tr(&self.settings.language, "Annullér", "Cancel")).clicked() { self.confirm_delete = None; }
+                        if ui.add(egui::Button::new(tr(&self.settings.language, "Slet besked", "Delete message")).fill(p.danger)).clicked() {
                             self.spawn_action(Method::DELETE, format!("/api/messages/{message_id}"), None);
                             self.confirm_delete = None;
                         }
@@ -917,6 +1026,32 @@ impl eframe::App for SuperDebateApp {
         self.draw_toast(ctx);
         ctx.request_repaint_after(Duration::from_millis(500));
     }
+}
+
+fn tr<'a>(language: &str, danish: &'a str, english: &'a str) -> &'a str {
+    if language == "en" { english } else { danish }
+}
+
+fn open_external_url(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "start", "", url]);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg(url);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command.spawn().map(|_| ()).map_err(|error| error.to_string())
 }
 
 fn format_time(timestamp: i64) -> String {

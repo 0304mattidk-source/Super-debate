@@ -15,9 +15,13 @@ Super Debate er den Rust-baserede efterfølger til Besked / Master Debate. Appen
 - PostgreSQL gemmer konti, relationer, chats, beskeder og reaktioner.
 - **Alle beskeder udløber præcis 24 timer efter afsendelse og slettes permanent af serveren.** Der er ingen "gem besked"-undtagelse i denne version. API'et viser heller ikke udløbne beskeder, selv hvis oprydningsjobbet endnu ikke har kørt.
 - Appen kontrollerer GitHub Releases for opdateringer. Før installation kontrolleres installationsfilens SHA-256-checksum.
-- Lyst og mørkt tema, skjul sidepanel, søg i chats og et vindue, der kan ændres i størrelse.
+- Lyst og mørkt tema, dansk og engelsk sprogvalg, skjul sidepanel, søg i chats og et vindue, der kan ændres i størrelse.
+- Administratorrolle styret af Render-miljøvariablen `ADMIN_USERNAMES` (kommaseparerede brugernavne). Rollen vises i appen; et egentligt administrations-/moderationspanel er ikke med endnu.
+- Lyd-/videoopkald via Jitsi Meet i standardbrowseren; opkaldslink deles automatisk i den valgte chat. Mødelinket fungerer som adgang, så del det kun med de ønskede deltagere.
+- Din Super Debate-logo-fil bruges i appvinduet, brugerfladen og installationsprogrammet.
+- Efter installation af en opdatering vises release-noterne automatisk ved næste start.
 
-Den første Rust-version fokuserer på kernechatten. Funktioner fra den gamle app som billeder/filer, tale- og videoopkald, afstemninger, Gemini og systembakke er ikke med i denne udgave endnu. De er oplagte udvidelser, men er ikke markeret som færdige.
+Billeder/filer, afstemninger, Gemini-integration og systembakke er ikke med i denne udgave endnu. Opkald starter i Jitsi Meet via browseren og er derfor ikke indlejret i appvinduet.
 
 ## Teknologi
 
@@ -34,7 +38,7 @@ Den første Rust-version fokuserer på kernechatten. Funktioner fra den gamle ap
 
 ## Publicér kildekoden til GitHub
 
-Når ZIP-filen er pakket ud på Windows, kan du dobbeltklikke på `Publish-to-GitHub.cmd`. Scriptet kloner `0304mattidk-source/Super-debate`, kopierer projektfilerne, opretter et normalt commit og pusher til `main`. Det bruger ikke force-push og bevarer repositoryets eksisterende `.git`-mappe og `LICENSE`. Git for Windows skal være installeret, og du skal have skriveadgang til repoet; Git Credential Manager håndterer login ved push.
+Når ZIP-filen er pakket ud på Windows, kan du dobbeltklikke på `Publish-to-GitHub.cmd`. Scriptet kloner `0304mattidk-source/Super-debate`, kopierer projektfilerne, opretter et normalt commit og pusher til `main`. Derefter opretter det det matchende versionstag (`v1.1.0` i denne pakke), hvilket starter Windows-buildet og frigivelsen automatisk. Det bruger ikke force-push og bevarer repositoryets eksisterende `.git`-mappe og `LICENSE`. Git for Windows skal være installeret, og du skal have skriveadgang til repoet; Git Credential Manager håndterer login ved push.
 
 ## Kør lokalt
 
@@ -46,7 +50,7 @@ Krav: Rust stable, Cargo og Docker Desktop.
    docker compose up --build
    ```
 
-   Serveren lytter på `http://localhost:10000`. Klienten bruger denne lokale adresse som sikker standard, så den ikke sender loginoplysninger til en endnu ikke opsat cloud-server. Den lokale invitationskode i `docker-compose.yml` er `local-invite-change-me` — brug kun den til lokal udvikling.
+   Serveren lytter på `http://localhost:10000`. Klienten bruger denne lokale adresse som sikker standard, så den ikke sender loginoplysninger til en endnu ikke opsat cloud-server. Den lokale invitationskode i `docker-compose.yml` er `local-invite-change-me` — brug kun den til lokal udvikling. Standardadministratoren til lokal test er `localadmin` (du skal oprette kontoen med det brugernavn).
 
 2. Start Windows-klienten i en anden terminal:
 
@@ -67,7 +71,10 @@ Projektet indeholder `Dockerfile` og `render.yaml` til API-serveren. `render.yam
 3. Angiv disse miljøvariabler på Render-servicen:
    - `DATABASE_URL`: Neon-forbindelsesstrengen.
    - `INVITE_CODE`: en ny, privat invitationskode på mindst 16 tilfældige tegn.
+   - `ADMIN_USERNAMES`: administratorernes brugernavne, adskilt af kommaer, fx `matti,moderator1`. Brugernavne normaliseres til små bogstaver.
    - `RUST_LOG`: `info` (valgfri; findes allerede i `render.yaml`).
+
+   Redigér `ADMIN_USERNAMES` i Render Dashboard → din service → Environment, og genstart/deploy servicen for at ændre administratorlisten. Administratorrollen vises på kontoen, men administrationsfunktioner som at blokere brugere eller moderere indhold er ikke implementeret i denne udgave.
 4. Når Render har oprettet servicen, skal klientens serveradresse ændres under Indstillinger til den faktiske HTTPS-URL, som Render viser for servicen (fx `https://super-debate-api.onrender.com`). Brug aldrig en URL, før du har bekræftet, at den tilhører din egen deployment.
 
 Gratis hosting er ikke det samme som ubegrænset hosting: gratis services kan have kvoter, pauser ved inaktivitet, begrænset databaseplads og ændrede vilkår. Render Free kan sove efter inaktivitet, så første forbindelse efter en pause kan tage længere tid. Neon Free har også brugsgrænser. Beskeder ligger i PostgreSQL — ikke på Render-instansens midlertidige disk — så de overlever genstart af API-servicen, indtil deres 24-timers udløb.
@@ -80,13 +87,17 @@ Den normale build af klienten er:
 cargo build --release -p super-debate
 ```
 
+På Windows giver dette den selvstændige GUI-fil `target\release\super-debate.exe` (uden et ekstra konsolvindue i release-buildet).
+
 En installer oprettes via GitHub Actions, når du pusher et versions-tag:
 
-1. Opdatér `version` i `[workspace.package]` i `Cargo.toml` (fx `1.0.1`).
+1. Opdatér `version` i `[workspace.package]` i `Cargo.toml` og tilføj en tilsvarende sektion øverst i `CHANGELOG.md`.
 2. Commit og push ændringen til `main`.
-3. Opret og push et matchende tag (`v1.0.1`).
+3. Opret og push et matchende tag (`vX.Y.Z`).
 
-Workflowet bygger klienten på Windows, pakker den med Inno Setup og udgiver `SuperDebate-Setup.exe` samt `SuperDebate-Setup.exe.sha256` på GitHub Releases. Klienten opdager den nye release, spørger brugeren og verificerer checksum før installation.
+Workflowet bygger klienten på Windows, pakker den med Inno Setup og udgiver både `SuperDebate.exe` og `SuperDebate-Setup.exe` samt SHA-256-filer på GitHub Releases. Klienten opdager den nye release, spørger brugeren og verificerer checksum før installation. Efter genstart vises release-noterne én gang.
+
+Release indeholder to Windows-programmer: `SuperDebate.exe` (den selvstændige klient) og `SuperDebate-Setup.exe` (installationsprogrammet). Begge uploades med SHA-256-kontrolfiler. Den automatiske opdateringsfunktion bruger installationsprogrammet, så den kan lukke den gamle app og installere den nye version.
 
 Installationsfilen er ikke digitalt signeret. Windows SmartScreen kan derfor vise en advarsel ved første installation; det er ikke det samme som en fejl i checksum-kontrollen.
 

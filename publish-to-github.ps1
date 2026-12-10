@@ -43,17 +43,33 @@ Invoke-Git -Arguments @('-C', $destination, 'add', '-A')
 & git -C $destination diff --cached --quiet
 if ($LASTEXITCODE -eq 0) {
     Write-Host 'Repository har allerede de samme filer. Ingen commit er nødvendig.' -ForegroundColor Yellow
-    exit 0
-}
-if ($LASTEXITCODE -ne 1) {
+} elseif ($LASTEXITCODE -eq 1) {
+    Invoke-Git -Arguments @('-C', $destination, 'commit', '-m', 'Add Super Debate Rust Windows chat app')
+    Write-Host 'Pusher ændringer til GitHub. Git Credential Manager kan bede dig logge ind...' -ForegroundColor Cyan
+    Invoke-Git -Arguments @('-C', $destination, 'push', 'origin', 'main')
+} else {
     throw 'Kunne ikke kontrollere Git-diff.'
 }
 
-Invoke-Git -Arguments @('-C', $destination, 'commit', '-m', 'Add Super Debate Rust Windows chat app')
-Write-Host 'Pusher ændringer til GitHub. Git Credential Manager kan bede dig logge ind...' -ForegroundColor Cyan
-Invoke-Git -Arguments @('-C', $destination, 'push', 'origin', 'main')
+# Push the matching version tag too; this starts the Windows release build.
+$cargoToml = Get-Content (Join-Path $projectRoot 'Cargo.toml') -Raw
+if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
+    $workspaceVersion = $Matches[1]
+} else {
+    throw 'Kunne ikke finde workspace-versionen i Cargo.toml.'
+}
+$tag = "v$workspaceVersion"
+$remoteTag = & git -C $destination ls-remote --tags origin "refs/tags/$tag"
+if ($LASTEXITCODE -ne 0) { throw 'Kunne ikke kontrollere, om versionstagget allerede findes.' }
+if ([string]::IsNullOrWhiteSpace(($remoteTag | Out-String).Trim())) {
+    Invoke-Git -Arguments @('-C', $destination, 'tag', '-a', $tag, '-m', "Super Debate $tag")
+    Invoke-Git -Arguments @('-C', $destination, 'push', 'origin', $tag)
+    Write-Host "Versions-tag $tag er sendt. GitHub Actions bygger nu EXE og Setup.exe til Releases." -ForegroundColor Cyan
+} else {
+    Write-Host "Tagget $tag findes allerede; oprettede ikke en ny release." -ForegroundColor Yellow
+}
 
 Write-Host ''
-Write-Host 'Super Debate er nu publiceret på GitHub:' -ForegroundColor Green
+Write-Host 'Super Debate-kildekoden er publiceret på GitHub:' -ForegroundColor Green
 Write-Host 'https://github.com/0304mattidk-source/Super-debate'
 Write-Host "Arbejdskopien ligger i: $destination"

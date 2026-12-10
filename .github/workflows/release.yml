@@ -21,9 +21,24 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}".TrimStart('v')
           $toml = Get-Content Cargo.toml -Raw
-          if ($toml -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'Workspace version not found.' }
-          $version = $Matches[1]
+          if ($toml -match '(?m)^version\s*=\s*"([^"]+)"') {
+            $version = $Matches[1]
+          } else {
+            throw 'Workspace version not found.'
+          }
           if ($version -ne $tag) { throw "Git tag v$tag must match workspace version $version. Update Cargo.toml before tagging." }
+      - name: Prepare release notes
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = '(?ms)^## \[' + [regex]::Escape($tag) + '\].*?(?=^## \[|\z)'
+          $match = [regex]::Match($changelog, $pattern)
+          if (!$match.Success) { throw "CHANGELOG.md has no section for version $tag." }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Set-Content -Encoding utf8 'dist/RELEASE_NOTES.md' $match.Value.Trim()
+      - name: Run tests
+        run: cargo test --workspace
       - name: Build client
         run: cargo build --release -p super-debate
       - name: Install Inno Setup
@@ -37,15 +52,22 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart('v')
           & $iscc "/DAppVersion=$version" installer/SuperDebate.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $file = 'dist/SuperDebate-Setup.exe'
-          if (!(Test-Path $file)) { throw 'Installer output was not created.' }
-          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -NoNewline -Encoding ascii 'dist/SuperDebate-Setup.exe.sha256' "$hash  SuperDebate-Setup.exe"
+          $installer = 'dist/SuperDebate-Setup.exe'
+          if (!(Test-Path $installer)) { throw 'Installer output was not created.' }
+
+          # Upload both the standalone client EXE and the one-file installer.
+          Copy-Item 'target/release/super-debate.exe' 'dist/SuperDebate.exe' -Force
+          foreach ($file in @('dist/SuperDebate-Setup.exe', 'dist/SuperDebate.exe')) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -NoNewline -Encoding ascii "$file.sha256" "$hash  $(Split-Path $file -Leaf)"
+          }
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           name: Super Debate ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/SuperDebate-Setup.exe
             dist/SuperDebate-Setup.exe.sha256
+            dist/SuperDebate.exe
+            dist/SuperDebate.exe.sha256

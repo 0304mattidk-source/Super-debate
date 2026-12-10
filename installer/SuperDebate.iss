@@ -2,7 +2,7 @@
 #define MyAppPublisher "Super Debate"
 #define MyAppExeName "super-debate.exe"
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 
 [Setup]
@@ -21,6 +21,7 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\assets\super-debate.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
 ArchitecturesInstallIn64BitMode=x64
 CloseApplications=yes
 CloseApplicationsFilter={#MyAppExeName}
@@ -28,13 +29,14 @@ RestartApplications=no
 
 [Files]
 Source: "..\target\release\super-debate.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\super-debate.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Super Debate"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\Super Debate"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\Super Debate"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\super-debate.ico"
+Name: "{autodesktop}\Super Debate"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\super-debate.ico"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Opret en genvej på skrivebordet"; GroupDescription: "Ekstra genveje:"; Flags: unchecked
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Start Super Debate"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Start Super Debate"; Flags: nowait

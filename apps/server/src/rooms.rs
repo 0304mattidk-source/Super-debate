@@ -172,7 +172,8 @@ pub async fn bootstrap(
         });
     }
 
-    Ok(Json(Bootstrap { username, created_at, friends, incoming_requests, outgoing_requests, rooms }))
+    let is_admin = state.admins.contains(&username);
+    Ok(Json(Bootstrap { username, created_at, is_admin, friends, incoming_requests, outgoing_requests, rooms }))
 }
 
 pub async fn request_friend(

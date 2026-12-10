@@ -2,6 +2,7 @@ use reqwest::Client;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf, process::Command, time::Duration};
+use crate::storage;
 
 const RELEASES_URL: &str = "https://api.github.com/repos/0304mattidk-source/Super-debate/releases/latest";
 const INSTALLER_NAME: &str = "SuperDebate-Setup.exe";
@@ -80,9 +81,13 @@ pub async fn download_and_install(info: &UpdateInfo) -> Result<PathBuf, String> 
 
     let path = std::env::temp_dir().join(format!("SuperDebate-Update-{}.exe", info.version));
     fs::write(&path, installer).map_err(|error| error.to_string())?;
-    Command::new(&path)
+    storage::save_pending_update(&info.version, &info.notes)?;
+    if let Err(error) = Command::new(&path)
         .args(["/VERYSILENT", "/NORESTART", "/CLOSEAPPLICATIONS"])
         .spawn()
-        .map_err(|error| format!("Installationsprogrammet kunne ikke startes: {error}"))?;
+    {
+        storage::clear_pending_update();
+        return Err(format!("Installationsprogrammet kunne ikke startes: {error}"));
+    }
     Ok(path)
 }

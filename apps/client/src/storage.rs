@@ -10,6 +10,7 @@ pub struct Settings {
     pub server_url: String,
     pub username: String,
     pub dark_mode: bool,
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -18,6 +19,7 @@ impl Default for Settings {
             server_url: "http://localhost:10000".to_owned(),
             username: String::new(),
             dark_mode: true,
+            language: "da".to_owned(),
         }
     }
 }
@@ -55,5 +57,40 @@ pub fn load_token(username: &str) -> Option<String> {
 pub fn delete_token(username: &str) {
     if let Ok(entry) = keyring::Entry::new(SERVICE_NAME, username) {
         let _ = entry.delete_credential();
+    }
+}
+
+
+fn pending_update_path() -> Option<PathBuf> {
+    ProjectDirs::from("dk", "Super Debate", "Super Debate")
+        .map(|dirs| dirs.data_dir().join("pending-update.json"))
+}
+
+#[derive(Serialize, Deserialize)]
+struct PendingUpdate {
+    version: String,
+    notes: String,
+}
+
+pub fn save_pending_update(version: &str, notes: &str) -> Result<(), String> {
+    let path = pending_update_path().ok_or_else(|| "Kunne ikke finde appens datamappe.".to_owned())?;
+    let parent = path.parent().ok_or_else(|| "Ugyldig sti til opdateringslog.".to_owned())?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let pending = PendingUpdate { version: version.to_owned(), notes: notes.to_owned() };
+    let bytes = serde_json::to_vec_pretty(&pending).map_err(|error| error.to_string())?;
+    fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
+pub fn take_pending_update() -> Option<(String, String)> {
+    let path = pending_update_path()?;
+    let contents = fs::read_to_string(&path).ok()?;
+    let pending = serde_json::from_str::<PendingUpdate>(&contents).ok()?;
+    let _ = fs::remove_file(path);
+    Some((pending.version, pending.notes))
+}
+
+pub fn clear_pending_update() {
+    if let Some(path) = pending_update_path() {
+        let _ = fs::remove_file(path);
     }
 }

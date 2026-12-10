@@ -5,7 +5,7 @@ mod rooms;
 mod state;
 mod websocket;
 
-use std::{env, time::Duration};
+use std::{collections::HashSet, env, time::Duration};
 use axum::{Router, routing::{get, post, patch, delete}};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
@@ -38,10 +38,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&db).await?;
     tracing::info!("PostgreSQL-forbindelse oprettet, migrationer gennemført");
 
+    let admins: HashSet<String> = env::var("ADMIN_USERNAMES")
+        .unwrap_or_default()
+        .split(',')
+        .map(|name| name.trim().to_ascii_lowercase())
+        .filter(|name| !name.is_empty())
+        .collect();
+    tracing::info!(admin_count = admins.len(), "Administrator accounts loaded from ADMIN_USERNAMES");
+
     let state = AppState {
         db: db.clone(),
         hub: hub::Hub::default(),
         invite_code: env::var("INVITE_CODE").unwrap_or_default(),
+        admins,
     };
 
     let app = Router::new()

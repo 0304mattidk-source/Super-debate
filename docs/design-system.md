@@ -13,7 +13,7 @@ Super Debate bruger Apple Human Interface Guidelines som en designreference, men
 | Klar hierarki | Sidepanel til navigation og chatliste; hovedflade til den valgte samtale. |
 | Squircles | Navigationsflader og centrale kort bruger bløde superellipse-/squircle-former i stedet for mange skarpe bokse. |
 | Rolig farve | Accentfarven signalerer primære handlinger og fokus; statusfarver bruges kun til status. |
-| Lyst og mørkt | To semantiske farvepaletter med samme betydning for baggrund, overflade, tekst, kant og status. |
+| Lyst og mørkt | To semantiske farvepaletter med samme betydning for baggrund, overflade, tekst, kant og status. Brugeren kan skifte mellem dem. |
 | Adaptivt vindue | Sidepanelet kan skjules, og hovedindholdet vokser med vinduet. Minimumsvindue er 860 × 580. |
 | Tastatur og pointer | Tekstfelter, knapper, Ctrl+Enter til afsendelse, hover-feedback og almindelige Windows-vindueskontroller. |
 | Privatliv | 24-timers sletning er synlig i chatten og håndhæves på serveren. |

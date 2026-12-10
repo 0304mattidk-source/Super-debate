@@ -25,6 +25,7 @@ services:
     environment:
       DATABASE_URL: postgres://super_debate:local-dev-only@database:5432/super_debate
       INVITE_CODE: local-invite-change-me
+      ADMIN_USERNAMES: ${ADMIN_USERNAMES:-localadmin}
       PORT: 10000
       RUST_LOG: info
     ports:

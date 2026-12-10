@@ -43,6 +43,8 @@ pub struct Room {
 pub struct Bootstrap {
     pub username: String,
     pub created_at: i64,
+    #[serde(default)]
+    pub is_admin: bool,
     pub friends: Vec<String>,
     pub incoming_requests: Vec<String>,
     pub outgoing_requests: Vec<String>,
