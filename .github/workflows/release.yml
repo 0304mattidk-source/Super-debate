@@ -49,16 +49,18 @@ jobs:
             core.info('This build will be released as v' + version);
 
       - name: Set build version
-        shell: pwsh
+        uses: actions/github-script@v7
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          $content = Get-Content Cargo.toml -Raw
-          $pattern = '(?ms)(\[workspace\.package\].*?^version\s*=\s*")[^"]+(")'
-          $updated = [regex]::Replace($content, $pattern, { param($match) $match.Groups[1].Value + $env:APP_VERSION + $match.Groups[2].Value }, 1)
-          if ($updated -eq $content) { throw 'Could not update workspace version in Cargo.toml.' }
-          Set-Content -Path Cargo.toml -Value $updated -NoNewline
-          Write-Host "Building Super Debate $env:APP_VERSION"
+        with:
+          script: |
+            const fs = require('fs');
+            const content = fs.readFileSync('Cargo.toml', 'utf8');
+            const pattern = /(\[workspace\.package\][\s\S]*?^version\s*=\s*")[^"]+(")/m;
+            const updated = content.replace(pattern, (_, prefix, suffix) => prefix + process.env.APP_VERSION + suffix);
+            if (updated === content) throw new Error('Could not update workspace version in Cargo.toml.');
+            fs.writeFileSync('Cargo.toml', updated, 'utf8');
+            core.info('Building Super Debate ' + process.env.APP_VERSION);
 
       - name: Run tests
         run: cargo test --workspace
