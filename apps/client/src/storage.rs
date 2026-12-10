@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
 const SERVICE_NAME: &str = "Super Debate";
+pub const DEFAULT_SERVER_URL: &str = "https://super-debate-api-9qh6.onrender.com";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -16,7 +17,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            server_url: "http://localhost:10000".to_owned(),
+            server_url: DEFAULT_SERVER_URL.to_owned(),
             username: String::new(),
             dark_mode: true,
             language: "da".to_owned(),
@@ -31,10 +32,22 @@ fn settings_path() -> Option<PathBuf> {
 
 pub fn load_settings() -> Settings {
     let Some(path) = settings_path() else { return Settings::default(); };
-    fs::read_to_string(path)
+    let mut settings = fs::read_to_string(path)
         .ok()
-        .and_then(|contents| serde_json::from_str(&contents).ok())
-        .unwrap_or_default()
+        .and_then(|contents| serde_json::from_str::<Settings>(&contents).ok())
+        .unwrap_or_default();
+
+    // Migrate the old first-run default to the deployed Render API.
+    // Custom server URLs are preserved.
+    let old_local_default = settings.server_url.trim().trim_end_matches('/');
+    if old_local_default == "http://localhost:10000"
+        || old_local_default == "http://127.0.0.1:10000"
+    {
+        settings.server_url = DEFAULT_SERVER_URL.to_owned();
+        let _ = save_settings(&settings);
+    }
+
+    settings
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {

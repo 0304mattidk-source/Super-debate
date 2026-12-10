@@ -59,6 +59,9 @@ pub struct SuperDebateApp {
     release_notes: Option<(String, String)>,
     logo: egui::TextureHandle,
     sidebar_visible: bool,
+    server_settings_open: bool,
+    server_url_input: String,
+    server_settings_error: Option<String>,
 }
 
 impl SuperDebateApp {
@@ -72,6 +75,7 @@ impl SuperDebateApp {
             .expect("Tokio runtime can be created");
         let (sender, receiver) = mpsc::channel();
         theme::apply(&ctx.egui_ctx, settings.dark_mode);
+        egui_extras::install_image_loaders(&ctx.egui_ctx);
         let logo_image = image::load_from_memory(include_bytes!("../../../assets/super-debate.png"))
             .expect("embedded Super Debate logo is valid")
             .to_rgba8();
@@ -119,6 +123,9 @@ impl SuperDebateApp {
             release_notes,
             logo,
             sidebar_visible: true,
+            server_settings_open: false,
+            server_url_input: settings.server_url.clone(),
+            server_settings_error: None,
             settings,
         };
 
@@ -421,6 +428,76 @@ impl SuperDebateApp {
         }
     }
 
+
+    fn open_server_settings(&mut self) {
+        self.server_url_input = self.settings.server_url.clone();
+        self.server_settings_error = None;
+        self.server_settings_open = true;
+    }
+
+    fn save_server_address(&mut self) {
+        let address = self.server_url_input.trim().trim_end_matches('/').to_owned();
+        if !(address.starts_with("https://") || address.starts_with("http://")) {
+            self.server_settings_error = Some(tr(
+                &self.settings.language,
+                "Adressen skal begynde med https:// eller http://.",
+                "The address must start with https:// or http://.",
+            ).to_owned());
+            return;
+        }
+        if address.chars().any(char::is_whitespace) {
+            self.server_settings_error = Some(tr(
+                &self.settings.language,
+                "Serveradressen må ikke indeholde mellemrum.",
+                "The server address cannot contain spaces.",
+            ).to_owned());
+            return;
+        }
+
+        self.settings.server_url = address.clone();
+        match storage::save_settings(&self.settings) {
+            Ok(()) => {
+                self.server_url_input = address;
+                self.server_settings_error = None;
+                self.server_settings_open = false;
+                self.set_toast(tr(
+                    &self.settings.language,
+                    "Serveradressen er gemt.",
+                    "Server address saved.",
+                ));
+                if self.token.is_some() {
+                    self.start_live_updates();
+                    self.spawn_refresh();
+                }
+            }
+            Err(error) => self.server_settings_error = Some(error),
+        }
+    }
+
+    fn draw_server_settings_button(&mut self, ctx: &egui::Context) {
+        let p = self.palette();
+        egui::Area::new(egui::Id::new("server-settings-button"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::RIGHT_TOP, Vec2::new(-20.0, 18.0))
+            .show(ctx, |ui| {
+                let icon = egui::Image::new(egui::include_image!("../../../assets/icons/settings.svg"))
+                    .fit_to_exact_size(Vec2::splat(19.0))
+                    .tint(p.secondary);
+                let response = ui.add(
+                    egui::Button::image(icon)
+                        .min_size(Vec2::splat(42.0))
+                        .corner_radius(CornerRadius::same(14)),
+                );
+                if response.on_hover_text(tr(
+                    &self.settings.language,
+                    "Server og indstillinger",
+                    "Server and settings",
+                )).clicked() {
+                    self.open_server_settings();
+                }
+            });
+    }
+
     fn draw_auth(&mut self, ctx: &egui::Context) {
         let p = self.palette();
         egui::CentralPanel::default().frame(Frame::new().fill(p.background).inner_margin(Margin::same(24))).show(ctx, |ui| {
@@ -518,14 +595,26 @@ impl SuperDebateApp {
 
         let nav_width = ui.available_width();
         for (page, label, icon) in [
-            (Page::Chats, tr(&self.settings.language, "Chats", "Chats"), "▤"),
-            (Page::Friends, tr(&self.settings.language, "Kontakter", "Contacts"), "♙"),
-            (Page::Settings, tr(&self.settings.language, "Indstillinger", "Settings"), "⚙"),
+            (
+                Page::Chats,
+                tr(&self.settings.language, "Chats", "Chats"),
+                egui::Image::new(egui::include_image!("../../../assets/icons/messages-square.svg")),
+            ),
+            (
+                Page::Friends,
+                tr(&self.settings.language, "Kontakter", "Contacts"),
+                egui::Image::new(egui::include_image!("../../../assets/icons/users-round.svg")),
+            ),
+            (
+                Page::Settings,
+                tr(&self.settings.language, "Indstillinger", "Settings"),
+                egui::Image::new(egui::include_image!("../../../assets/icons/settings.svg")),
+            ),
         ] {
             let active = self.page == page;
             let fill = if active { p.surface_hover } else { p.sidebar };
             let text = if active { p.accent } else { p.secondary };
-            if widgets::squircle(ui, &format!("{icon}    {label}"), nav_width, 42.0, fill, text, active).clicked() {
+            if widgets::squircle_with_icon(ui, icon, label, nav_width, 42.0, fill, text, active).clicked() {
                 self.page = page;
             }
             ui.add_space(3.0);
@@ -939,6 +1028,75 @@ impl SuperDebateApp {
 
     fn draw_dialogs(&mut self, ctx: &egui::Context) {
         let p = self.palette();
+
+        if self.server_settings_open {
+            let mut open = self.server_settings_open;
+            let mut save_clicked = false;
+            let mut close_clicked = false;
+            egui::Window::new(tr(
+                &self.settings.language,
+                "Serverforbindelse",
+                "Server connection",
+            ))
+            .id(egui::Id::new("server-connection-settings"))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(440.0)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.set_min_width(390.0);
+                ui.label(RichText::new(tr(
+                    &self.settings.language,
+                    "Indtast adressen til din Super Debate-server.",
+                    "Enter the address of your Super Debate server.",
+                )).size(13.0).color(p.secondary));
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr(
+                    &self.settings.language,
+                    "Serveradresse",
+                    "Server address",
+                )).size(12.0).strong().color(p.secondary));
+                ui.add(
+                    TextEdit::singleline(&mut self.server_url_input)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("https://super-debate-api-9qh6.onrender.com"),
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr(
+                    &self.settings.language,
+                    "Du kan ændre adressen senere. Brug https:// til din Render-server.",
+                    "You can change this later. Use https:// for your Render server.",
+                )).size(11.0).color(p.muted));
+                if let Some(error) = &self.server_settings_error {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(error).size(12.0).color(p.danger));
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr(&self.settings.language, "Annuller", "Cancel")).clicked() {
+                        close_clicked = true;
+                    }
+                    if ui.add(
+                        egui::Button::new(RichText::new(tr(
+                            &self.settings.language,
+                            "Gem serveradresse",
+                            "Save server address",
+                        )).strong().color(Color32::WHITE))
+                        .fill(p.accent)
+                        .corner_radius(CornerRadius::same(12)),
+                    ).clicked() {
+                        save_clicked = true;
+                    }
+                });
+            });
+            if save_clicked {
+                self.save_server_address();
+            } else {
+                self.server_settings_open = open && !close_clicked;
+            }
+        }
+
         if let Some((version, notes)) = self.release_notes.clone() {
             egui::Window::new(tr(&self.settings.language, "Opdatering gennemført", "Update completed"))
                 .collapsible(false).resizable(true).default_width(480.0).anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1021,6 +1179,7 @@ impl eframe::App for SuperDebateApp {
         }
         if self.token.is_none() { self.draw_auth(ctx); }
         else { self.draw_shell(ctx); }
+        self.draw_server_settings_button(ctx);
         self.draw_dialogs(ctx);
         self.draw_toast(ctx);
         ctx.request_repaint_after(Duration::from_millis(500));

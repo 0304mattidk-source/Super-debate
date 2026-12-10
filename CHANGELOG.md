@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.3] - 2026-12-10
+
+### Added
+- Serveradressen kan ændres fra tandhjulet på login-skærmen, før brugeren logger ind.
+- Installerede klienter bruger den aktive Render-server som standard; gamle localhost-standarder migreres automatisk.
+- Lucide SVG-ikoner til navigation og serverindstillinger.
+
+### Fixed
+- Login forsøger ikke længere som standard at forbinde til localhost på brugerens pc.
+
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

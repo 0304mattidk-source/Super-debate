@@ -50,7 +50,7 @@ Krav: Rust stable, Cargo og Docker Desktop.
    docker compose up --build
    ```
 
-   Serveren lytter på `http://localhost:10000`. Klienten bruger denne lokale adresse som sikker standard, så den ikke sender loginoplysninger til en endnu ikke opsat cloud-server. Den lokale invitationskode i `docker-compose.yml` er `local-invite-change-me` — brug kun den til lokal udvikling. Standardadministratoren til lokal test er `localadmin` (du skal oprette kontoen med det brugernavn).
+   Serveren lytter på `http://localhost:10000`. Den installerede klient bruger som standard Render-serveren. Til lokal udvikling kan du ændre adressen til `http://localhost:10000` via tandhjulet øverst til højre på login-skærmen. Den lokale invitationskode i `docker-compose.yml` er `local-invite-change-me` — brug kun den til lokal udvikling. Standardadministratoren til lokal test er `localadmin` (du skal oprette kontoen med det brugernavn).
 
 2. Start Windows-klienten i en anden terminal:
 
@@ -58,7 +58,7 @@ Krav: Rust stable, Cargo og Docker Desktop.
    cargo run --release -p super-debate
    ```
 
-3. Åbn **Indstillinger** i appen, og sæt serveradressen til `http://localhost:10000`, hvis den ikke allerede er valgt. Opret derefter en konto med den lokale invitationskode.
+3. Tryk på tandhjulet øverst til højre, sæt serveradressen til `http://localhost:10000`, og gem. Opret derefter en konto med den lokale invitationskode.
 
 PostgreSQL-data gemmes i Docker-volumen `super-debate-postgres`. Brug `docker compose down -v` for at slette den lokale database permanent.
 
@@ -75,7 +75,7 @@ Projektet indeholder `Dockerfile` og `render.yaml` til API-serveren. `render.yam
    - `RUST_LOG`: `info` (valgfri; findes allerede i `render.yaml`).
 
    Redigér `ADMIN_USERNAMES` i Render Dashboard → din service → Environment, og genstart/deploy servicen for at ændre administratorlisten. Administratorrollen vises på kontoen, men administrationsfunktioner som at blokere brugere eller moderere indhold er ikke implementeret i denne udgave.
-4. Når Render har oprettet servicen, skal klientens serveradresse ændres under Indstillinger til den faktiske HTTPS-URL, som Render viser for servicen (fx `https://super-debate-api.onrender.com`). Brug aldrig en URL, før du har bekræftet, at den tilhører din egen deployment.
+4. Den installerede klient peger som standard på den aktive Render-service `https://super-debate-api-9qh6.onrender.com`. Serveradressen kan altid ændres via tandhjulet øverst til højre.
 
 Gratis hosting er ikke det samme som ubegrænset hosting: gratis services kan have kvoter, pauser ved inaktivitet, begrænset databaseplads og ændrede vilkår. Render Free kan sove efter inaktivitet, så første forbindelse efter en pause kan tage længere tid. Neon Free har også brugsgrænser. Beskeder ligger i PostgreSQL — ikke på Render-instansens midlertidige disk — så de overlever genstart af API-servicen, indtil deres 24-timers udløb.
 
