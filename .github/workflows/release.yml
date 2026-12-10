@@ -31,22 +31,43 @@ jobs:
           script: |
             const fs = require('fs');
             const cargo = fs.readFileSync('Cargo.toml', 'utf8');
-            const match = cargo.match(/\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+            const match = cargo.match(/\\[workspace\\.package\\][\\s\\S]*?^version\\s*=\\s*"([^"]+)"/m);
             if (!match) throw new Error('Workspace version not found in Cargo.toml.');
+
+            const incrementPatch = (value) => {
+              const parsed = value.match(/^(\\d+)\\.(\\d+)\\.(\\d+)$/);
+              if (!parsed) throw new Error('Version must use stable x.y.z format: ' + value);
+              return parsed[1] + '.' + parsed[2] + '.' + (Number(parsed[3]) + 1);
+            };
+
             let version = match[1];
             try {
               const latest = await github.rest.repos.getLatestRelease({
                 owner: context.repo.owner,
                 repo: context.repo.repo
               });
-              const tag = latest.data.tag_name.replace(/^v/, '');
-              const parsed = tag.match(/^(\d+)\.(\d+)\.(\d+)$/);
-              if (!parsed) throw new Error('Latest release tag is not a stable x.y.z version: ' + tag);
-              version = parsed[1] + '.' + parsed[2] + '.' + (Number(parsed[3]) + 1);
+              version = incrementPatch(latest.data.tag_name.replace(/^v/, ''));
             } catch (error) {
               if (error.status !== 404) throw error;
-              core.info('No release exists yet; using the version in Cargo.toml: ' + version);
+              core.info('No published release exists yet; starting from Cargo.toml version ' + version);
             }
+
+            // Do not reuse a tag left behind by a previous failed release run.
+            while (true) {
+              try {
+                await github.rest.git.getRef({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  ref: 'tags/v' + version
+                });
+                core.info('Tag v' + version + ' already exists; skipping it.');
+                version = incrementPatch(version);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                break;
+              }
+            }
+
             core.setOutput('version', version);
             core.info('This build will be released as v' + version);
 
