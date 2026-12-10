@@ -31,8 +31,9 @@ jobs:
           script: |
             const fs = require('fs');
             const cargo = fs.readFileSync('Cargo.toml', 'utf8');
-            const match = cargo.match(/\\[workspace\\.package\\][\\s\\S]*?^version\\s*=\\s*"([^"]+)"/m);
-            if (!match) throw new Error('Workspace version not found in Cargo.toml.');
+            const packageSection = cargo.split(/^\\[workspace\\.package\\]\\s*$/m)[1];
+            const match = packageSection?.match(/^version\\s*=\\s*\"([^\"]+)\"/m);
+            if (!match) throw new Error('Workspace version not found inside [workspace.package] in Cargo.toml.');
 
             const incrementPatch = (value) => {
               const parsed = value.match(/^(\\d+)\\.(\\d+)\\.(\\d+)$/);

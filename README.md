@@ -89,11 +89,7 @@ cargo build --release -p super-debate
 
 På Windows giver dette den selvstændige GUI-fil `target\release\super-debate.exe` (uden et ekstra konsolvindue i release-buildet).
 
-En installer oprettes via GitHub Actions, når du pusher et versions-tag:
-
-1. Opdatér `version` i `[workspace.package]` i `Cargo.toml` og tilføj en tilsvarende sektion øverst i `CHANGELOG.md`.
-2. Commit og push ændringen til `main`.
-3. Opret og push et matchende tag (`vX.Y.Z`).
+Den automatiske release-opbygning starter på alle push til `main` og opretter automatisk den næste patch-version. Du behøver ikke længere oprette et tag manuelt.
 
 Workflowet bygger klienten på Windows, pakker den med Inno Setup og udgiver både `SuperDebate.exe` og `SuperDebate-Setup.exe` samt SHA-256-filer på GitHub Releases. Klienten opdager den nye release, spørger brugeren og verificerer checksum før installation. Efter genstart vises release-noterne én gang.
 
