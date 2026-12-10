@@ -29,7 +29,7 @@ jobs:
           script: |
             const fs = require('fs');
             const cargo = fs.readFileSync('Cargo.toml', 'utf8');
-            const match = cargo.match(/\\[workspace\\.package\\][\\s\\S]*?^version\\s*=\\s*"([^"]+)"/m);
+            const match = cargo.match(/\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
             if (!match) throw new Error('Workspace version not found in Cargo.toml.');
             let version = match[1];
             try {
@@ -38,7 +38,7 @@ jobs:
                 repo: context.repo.repo
               });
               const tag = latest.data.tag_name.replace(/^v/, '');
-              const parsed = tag.match(/^(\\d+)\\.(\\d+)\\.(\\d+)$/);
+              const parsed = tag.match(/^(\d+)\.(\d+)\.(\d+)$/);
               if (!parsed) throw new Error('Latest release tag is not a stable x.y.z version: ' + tag);
               version = parsed[1] + '.' + parsed[2] + '.' + (Number(parsed[3]) + 1);
             } catch (error) {
@@ -54,7 +54,7 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $content = Get-Content Cargo.toml -Raw
-          $pattern = '(?ms)(\\[workspace\\.package\\].*?^version\\s*=\\s*")[^"]+(")'
+          $pattern = '(?ms)(\[workspace\.package\].*?^version\s*=\s*")[^"]+(")'
           $updated = [regex]::Replace($content, $pattern, ('$1' + $env:APP_VERSION + '$2'), 1)
           if ($updated -eq $content) { throw 'Could not update workspace version in Cargo.toml.' }
           Set-Content -Path Cargo.toml -Value $updated -NoNewline
