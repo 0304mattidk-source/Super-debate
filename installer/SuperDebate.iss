@@ -37,7 +37,7 @@ Name: "{group}\Super Debate"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "
 Name: "{autodesktop}\Super Debate"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\super-debate.ico"; Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "Opret en genvej på skrivebordet"; GroupDescription: "Ekstra genveje:"; Flags: unchecked
+Name: "desktopicon"; Description: "Opret en genvej på skrivebordet"; GroupDescription: "Ekstra genveje:"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Start Super Debate"; Flags: nowait
