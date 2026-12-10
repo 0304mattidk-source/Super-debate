@@ -6,7 +6,7 @@ mod state;
 mod websocket;
 
 use std::{collections::HashSet, env, time::Duration};
-use axum::{Router, routing::{get, post, patch, delete}};
+use axum::{Router, routing::{get, post, patch}};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;

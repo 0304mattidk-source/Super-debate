@@ -18,13 +18,13 @@ jobs:
     name: Build and publish Windows installer
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Calculate next version
         id: version
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
@@ -49,16 +49,32 @@ jobs:
             core.info('This build will be released as v' + version);
 
       - name: Set build version
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
         with:
           script: |
             const fs = require('fs');
             const content = fs.readFileSync('Cargo.toml', 'utf8');
-            const pattern = /(\[workspace\.package\][\s\S]*?^version\s*=\s*")[^"]+(")/m;
-            const updated = content.replace(pattern, (_, prefix, suffix) => prefix + process.env.APP_VERSION + suffix);
-            if (updated === content) throw new Error('Could not update workspace version in Cargo.toml.');
+            const lines = content.split(/\r?\n/);
+            let inWorkspacePackage = false;
+            let replaced = false;
+            for (let i = 0; i < lines.length; i++) {
+              const trimmed = lines[i].trim();
+              if (trimmed === '[workspace.package]') {
+                inWorkspacePackage = true;
+                continue;
+              }
+              if (trimmed.startsWith('[')) inWorkspacePackage = false;
+              if (inWorkspacePackage && /^\s*version\s*=/.test(lines[i])) {
+                const indent = lines[i].match(/^\s*/)[0];
+                lines[i] = indent + 'version = "' + process.env.APP_VERSION + '"';
+                replaced = true;
+                break;
+              }
+            }
+            if (!replaced) throw new Error('Could not find version inside [workspace.package] in Cargo.toml.');
+            const updated = lines.join('\n') + (content.endsWith('\n') ? '\n' : '');
             fs.writeFileSync('Cargo.toml', updated, 'utf8');
             core.info('Building Super Debate ' + process.env.APP_VERSION);
 

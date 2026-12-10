@@ -4,9 +4,8 @@ use futures_util::{SinkExt, StreamExt};
 use reqwest::Method;
 use serde_json::json;
 use super_debate_protocol::{
-    AuthResponse, Bootstrap, CreateGroupBody, CreateMessageBody, EditMessageBody,
-    FriendDecisionBody, FriendRequestBody, Message, Room, RoomKind, ServerEvent,
-    ToggleReactionBody,
+    AuthResponse, Bootstrap, CreateGroupBody, CreateMessageBody, FriendDecisionBody,
+    FriendRequestBody, Message, Room, RoomKind, ServerEvent,
 };
 use crate::{api, storage::{self, Settings}, theme::{self, Palette}, update::{self, UpdateInfo}, widgets};
 
@@ -433,7 +432,7 @@ impl SuperDebateApp {
                 ui.label(RichText::new(tr(&self.settings.language, "Samtaler med plads til holdninger.", "Conversations for every point of view.")).size(14.0).color(p.secondary));
                 ui.add_space(24.0);
                 let card_width = 390.0_f32.min(ui.available_width() - 24.0);
-                egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border))
+                egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border))
                     .corner_radius(CornerRadius::same(24)).inner_margin(Margin::same(24))
                     .show(ui, |ui| {
                         ui.set_width(card_width);
@@ -623,7 +622,7 @@ impl SuperDebateApp {
             return;
         };
         let title = self.room_title(&room);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
@@ -653,7 +652,7 @@ impl SuperDebateApp {
                 let own = message.author == self.settings.username;
                 egui::Frame::new()
                     .fill(if own { p.surface_hover } else { p.received })
-                    .stroke(Stroke::new(1.0, p.border))
+                    .stroke(Stroke::new(1.0_f32, p.border))
                     .corner_radius(CornerRadius::same(17))
                     .inner_margin(Margin::symmetric(14, 10))
                     .show(ui, |ui| {
@@ -717,7 +716,7 @@ impl SuperDebateApp {
         });
 
         ui.add_space(8.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border))
             .corner_radius(CornerRadius::same(18)).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 95.0).max(120.0);
@@ -734,7 +733,7 @@ impl SuperDebateApp {
     fn draw_friends(&mut self, ui: &mut egui::Ui, p: Palette) {
         widgets::section_title(ui, tr(&self.settings.language, "Kontakter", "Contacts"), tr(&self.settings.language, "Find venner, accepter anmodninger, og saml folk i en gruppe.", "Find friends, accept requests, and create a group."));
         ui.add_space(18.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(16)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Tilføj en kontakt", "Add a contact")).size(15.0).strong());
                 ui.label(RichText::new(tr(&self.settings.language, "Skriv personens præcise brugernavn.", "Enter the person’s exact username.")).size(12.0).color(p.secondary));
@@ -757,7 +756,7 @@ impl SuperDebateApp {
             ui.label(RichText::new(tr(&self.settings.language, "VENTENDE ANMODNINGER", "PENDING REQUESTS")).size(10.0).strong().color(p.muted));
             ui.add_space(6.0);
             for username in &state.incoming_requests {
-                egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(14))
+                egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(14))
                     .inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("♙  {username}")).strong());
@@ -794,7 +793,7 @@ impl SuperDebateApp {
         });
         ui.add_space(6.0);
         for friend in &state.friends {
-            egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(14))
+            egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(14))
                 .inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("●").color(p.success));
@@ -811,7 +810,7 @@ impl SuperDebateApp {
         }
 
         ui.add_space(18.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(16)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Opret en gruppe", "Create a group")).size(15.0).strong());
                 ui.label(RichText::new(tr(&self.settings.language, "Vælg et navn og de venner, der skal være med.", "Choose a name and the friends to include.")).size(12.0).color(p.secondary));
@@ -844,7 +843,7 @@ impl SuperDebateApp {
     fn draw_settings(&mut self, ui: &mut egui::Ui, p: Palette) {
         widgets::section_title(ui, tr(&self.settings.language, "Indstillinger", "Settings"), tr(&self.settings.language, "Tilpas forbindelsen og appens udseende.", "Manage your connection and customize the app."));
         ui.add_space(18.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Sprog", "Language")).size(16.0).strong());
                 ui.label(RichText::new(tr(&self.settings.language, "Vælg sproget i appen.", "Choose the app language.")).size(12.0).color(p.secondary));
@@ -860,7 +859,7 @@ impl SuperDebateApp {
                 }
             });
         ui.add_space(12.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Serverforbindelse", "Server connection")).size(16.0).strong());
                 ui.label(RichText::new(tr(&self.settings.language, "Adressen til Super Debate-serveren.", "The address of your Super Debate server.")).size(12.0).color(p.secondary));
@@ -879,7 +878,7 @@ impl SuperDebateApp {
                 }
             });
         ui.add_space(12.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Udseende", "Appearance")).size(16.0).strong());
                 ui.horizontal(|ui| {
@@ -898,7 +897,7 @@ impl SuperDebateApp {
                 });
             });
         ui.add_space(12.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Opdateringer", "Updates")).size(16.0).strong());
                 ui.label(RichText::new(tr(&self.settings.language, "Super Debate kontrollerer GitHub Releases for nye versioner. Du bliver spurgt, før en opdatering installeres.", "Super Debate checks GitHub Releases for new versions. You are asked before an update is installed.")).size(12.0).color(p.secondary));
@@ -913,7 +912,7 @@ impl SuperDebateApp {
                 }
             });
         ui.add_space(12.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Administrator", "Administrator")).size(16.0).strong());
                 let is_admin = self.bootstrap.as_ref().is_some_and(|state| state.is_admin);
@@ -925,7 +924,7 @@ impl SuperDebateApp {
                 ui.label(RichText::new(tr(&self.settings.language, "Administratorer styres i Render med miljøvariablen ADMIN_USERNAMES. Skriv brugernavne adskilt af kommaer.", "Administrators are managed in Render with the ADMIN_USERNAMES environment variable. Separate usernames with commas.")).size(12.0).color(p.secondary));
             });
         ui.add_space(12.0);
-        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.border)).corner_radius(CornerRadius::same(18))
+        egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(18)).show(ui, |ui| {
                 ui.label(RichText::new(tr(&self.settings.language, "Privatliv og opbevaring", "Privacy and storage")).size(16.0).strong());
                 ui.label(RichText::new(tr(&self.settings.language, "Alle beskeder slettes automatisk og permanent 24 timer efter afsendelse. Reglen håndhæves på serveren og kan ikke slås fra i appen.", "All messages are automatically and permanently deleted 24 hours after sending. This is enforced by the server and cannot be disabled in the app.")).size(12.0).color(p.secondary));
@@ -1005,7 +1004,7 @@ impl SuperDebateApp {
                 .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-22.0, -18.0))
                 .interactable(false)
                 .show(ctx, |ui| {
-                    egui::Frame::new().fill(self.palette().surface).stroke(Stroke::new(1.0, self.palette().border))
+                    egui::Frame::new().fill(self.palette().surface).stroke(Stroke::new(1.0_f32, self.palette().border))
                         .corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(16, 11))
                         .show(ui, |ui| { ui.label(RichText::new(message).size(12.0)); });
                 });
