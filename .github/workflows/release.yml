@@ -55,7 +55,7 @@ jobs:
         run: |
           $content = Get-Content Cargo.toml -Raw
           $pattern = '(?ms)(\[workspace\.package\].*?^version\s*=\s*")[^"]+(")'
-          $updated = [regex]::Replace($content, $pattern, ('$1' + $env:APP_VERSION + '$2'), 1)
+          $updated = [regex]::Replace($content, $pattern, { param($match) $match.Groups[1].Value + $env:APP_VERSION + $match.Groups[2].Value }, 1)
           if ($updated -eq $content) { throw 'Could not update workspace version in Cargo.toml.' }
           Set-Content -Path Cargo.toml -Value $updated -NoNewline
           Write-Host "Building Super Debate $env:APP_VERSION"
