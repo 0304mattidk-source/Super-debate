@@ -1,71 +1,99 @@
-name: Build and publish Windows installer
+name: Build and publish Windows release
 
 on:
   push:
-    tags:
-      - "v*.*.*"
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
-    name: Build Windows installer
+    name: Build and publish Windows installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Validate release version
+
+      - name: Calculate next version
+        id: version
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const cargo = fs.readFileSync('Cargo.toml', 'utf8');
+            const match = cargo.match(/\\[workspace\\.package\\][\\s\\S]*?^version\\s*=\\s*"([^"]+)"/m);
+            if (!match) throw new Error('Workspace version not found in Cargo.toml.');
+            let version = match[1];
+            try {
+              const latest = await github.rest.repos.getLatestRelease({
+                owner: context.repo.owner,
+                repo: context.repo.repo
+              });
+              const tag = latest.data.tag_name.replace(/^v/, '');
+              const parsed = tag.match(/^(\\d+)\\.(\\d+)\\.(\\d+)$/);
+              if (!parsed) throw new Error('Latest release tag is not a stable x.y.z version: ' + tag);
+              version = parsed[1] + '.' + parsed[2] + '.' + (Number(parsed[3]) + 1);
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.info('No release exists yet; using the version in Cargo.toml: ' + version);
+            }
+            core.setOutput('version', version);
+            core.info('This build will be released as v' + version);
+
+      - name: Set build version
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
-          $toml = Get-Content Cargo.toml -Raw
-          if ($toml -match '(?m)^version\s*=\s*"([^"]+)"') {
-            $version = $Matches[1]
-          } else {
-            throw 'Workspace version not found.'
-          }
-          if ($version -ne $tag) { throw "Git tag v$tag must match workspace version $version. Update Cargo.toml before tagging." }
-      - name: Prepare release notes
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
-          $changelog = Get-Content CHANGELOG.md -Raw
-          $pattern = '(?ms)^## \[' + [regex]::Escape($tag) + '\].*?(?=^## \[|\z)'
-          $match = [regex]::Match($changelog, $pattern)
-          if (!$match.Success) { throw "CHANGELOG.md has no section for version $tag." }
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Set-Content -Encoding utf8 'dist/RELEASE_NOTES.md' $match.Value.Trim()
+          $content = Get-Content Cargo.toml -Raw
+          $pattern = '(?ms)(\\[workspace\\.package\\].*?^version\\s*=\\s*")[^"]+(")'
+          $updated = [regex]::Replace($content, $pattern, ('$1' + $env:APP_VERSION + '$2'), 1)
+          if ($updated -eq $content) { throw 'Could not update workspace version in Cargo.toml.' }
+          Set-Content -Path Cargo.toml -Value $updated -NoNewline
+          Write-Host "Building Super Debate $env:APP_VERSION"
+
       - name: Run tests
         run: cargo test --workspace
+
       - name: Build client
         run: cargo build --release -p super-debate
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
+
       - name: Package installer
         shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler not found.' }
-          $version = "${{ github.ref_name }}".TrimStart('v')
-          & $iscc "/DAppVersion=$version" installer/SuperDebate.iss
+          & $iscc "/DAppVersion=$env:APP_VERSION" installer/SuperDebate.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installer = 'dist/SuperDebate-Setup.exe'
           if (!(Test-Path $installer)) { throw 'Installer output was not created.' }
-
-          # Upload both the standalone client EXE and the one-file installer.
           Copy-Item 'target/release/super-debate.exe' 'dist/SuperDebate.exe' -Force
           foreach ($file in @('dist/SuperDebate-Setup.exe', 'dist/SuperDebate.exe')) {
             $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
             Set-Content -NoNewline -Encoding ascii "$file.sha256" "$hash  $(Split-Path $file -Leaf)"
           }
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          name: Super Debate ${{ github.ref_name }}
-          body_path: dist/RELEASE_NOTES.md
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Super Debate v${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
           files: |
             dist/SuperDebate-Setup.exe
             dist/SuperDebate-Setup.exe.sha256
