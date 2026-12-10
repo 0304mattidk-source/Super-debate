@@ -89,7 +89,7 @@ cargo build --release -p super-debate
 
 På Windows giver dette den selvstændige GUI-fil `target\release\super-debate.exe` (uden et ekstra konsolvindue i release-buildet).
 
-Den automatiske release-opbygning starter på alle push til `main` og opretter automatisk den næste patch-version. Du behøver ikke længere oprette et tag manuelt.
+GitHub Actions opretter automatisk en ny Windows-release ved hver ændring, der pushes til `main`. Workflowet vælger selv næste patch-version, bygger programmet og installationsfilen og udgiver dem på GitHub Releases. Du skal ikke oprette versions-tags manuelt.
 
 Workflowet bygger klienten på Windows, pakker den med Inno Setup og udgiver både `SuperDebate.exe` og `SuperDebate-Setup.exe` samt SHA-256-filer på GitHub Releases. Klienten opdager den nye release, spørger brugeren og verificerer checksum før installation. Efter genstart vises release-noterne én gang.
 
