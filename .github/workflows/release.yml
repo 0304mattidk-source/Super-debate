@@ -120,6 +120,9 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $icon = Get-ChildItem -Path 'target/release/build' -Filter 'super-debate.ico' -Recurse | Select-Object -First 1
+          if (!$icon) { throw 'Generated Windows icon was not found in target/release/build.' }
+          Copy-Item $icon.FullName 'dist/super-debate.ico' -Force
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler not found.' }
           & $iscc "/DAppVersion=$env:APP_VERSION" installer/SuperDebate.iss

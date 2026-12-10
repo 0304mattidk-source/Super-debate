@@ -19,7 +19,7 @@ OutputBaseFilename=SuperDebate-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\assets\super-debate.ico
+SetupIconFile=..\dist\super-debate.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 ArchitecturesAllowed=x64compatible
@@ -30,7 +30,7 @@ RestartApplications=no
 
 [Files]
 Source: "..\target\release\super-debate.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\assets\super-debate.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\super-debate.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Super Debate"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\super-debate.ico"
